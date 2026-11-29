@@ -2468,7 +2468,17 @@ class ShizukuBackend(
     @Volatile
     private var displaySize: Pair<Int, Int> = 0 to 0
 
-    private data class DisplayReply(val code: Int, val reason: String, val descriptor: android.os.ParcelFileDescriptor?)
+    /**
+     * 显示事务的回包。`bytes` 只有预览（[ShellProtocol.CODE_DISPLAY_PREVIEW]）这一条
+     * 事务带：服务端把 JPEG 直接写进回包正文（见 [rawTransactDisplay] 的 wantBytes），
+     * 其余事务不读这段，回包形状互不相干。
+     */
+    private data class DisplayReply(
+        val code: Int,
+        val reason: String,
+        val descriptor: android.os.ParcelFileDescriptor?,
+        val bytes: ByteArray? = null,
+    )
 
     // ── 实时流（只读预览）的两条宿主侧事务 ──
     //
@@ -2558,24 +2568,102 @@ class ShizukuBackend(
             StreamTxn.Submitted(remoteGiveUpReason("stream stop", reply.waitedMs, reply.submittedBeforeExpiryMs))
     }
 
+    // ── 悬浮球面板的虚拟屏预览（独立取帧通道）──
+    //
+    // 与截图/录屏/实时流互不干扰：帧读的是用户服务里 LatestFrameHolder 那份「读不消费」
+    // 的最新帧，服务端缩到最长边 ≤720 编成 JPEG 直接写在回包里；不建、不占 StreamSession，
+    // 不碰 /stream 连接，不落任何产物文件。服务端按 display 节流（≥250ms 一帧），间隔内
+    // 的请求回 PREVIEW_THROTTLED/PREVIEW_BUSY —— 那两种回话的含义是「保留上一帧」。
+
+    /**
+     * 当前手机操控的那块虚拟屏的最新一帧 JPEG（低频预览），给悬浮球面板按需读取。
+     *
+     * 失败返回 null，不抛异常；调用方保留上一帧或显示空态。null 的来源如下：
+     * 1. Shizuku 通路不可用（服务端未运行 / 授权失效 / 用户服务未绑定）；
+     * 2. 虚拟屏不在（本地缓存无屏，或显示服务中已查不到目标屏）；
+     * 3. 受保护应用命中（名单非空而顶层应用读取失败时 fail-closed，与截图/录屏使用同一守卫）；
+     * 4. 本地预算不足以完成一次最小往返，或远端未在预算内回包（含旧版本用户服务对新事务码
+     *    返回「不支持」——`transact` false 转为负 code，见 [rawTransactDisplay]）；
+     * 5. 服务端明确返回的失败码（无帧 / 编码失败；THROTTLED/BUSY 也归入此类，表示
+     *    「未到时间」，调用方保留上一帧即可）。
+     *
+     * 日志仅记录失败码与原因短语：屏幕内容、帧字节与尺寸不进入日志或其他持久化位置。
+     */
+    /** 预览是否具备基本条件（通道可用且虚拟屏仍存在）；面板据此决定是否显示预览开关。 */
+    fun previewAvailable(): Boolean = available() && displayAlive()
+
+    suspend fun previewFrame(timeoutMs: Long): ByteArray? {
+        if (!available()) return null
+        // 屏存在性由本地显示服务确认，而非缓存：缓存可能已过期，已被系统移除的屏
+        // 不应发起一次注定失败的 binder 往返。服务端还会按自身持有的编号复核。
+        if (!displayAlive()) return null
+        val display = displayId
+        val budget = CallBudget(timeoutMs.coerceIn(1L, PREVIEW_MAX_BUDGET_MS), CAP_PREVIEW)
+        // 取帧前确认目标屏当前所属应用；读取失败按 fail-closed 拒绝（与截图/录屏同一守卫）。
+        protectedDisplayGuard(display, budget)?.let { return null }
+        val waitMs = budget.remoteWaitMs(PREVIEW_TXN_WAIT_MS, REMOTE_MARGIN_MS) ?: return null
+        val reply = when (val txn = displayTransaction(
+            CAP_PREVIEW,
+            ShellProtocol.CODE_DISPLAY_PREVIEW,
+            waitMs + REMOTE_SLACK_MS,
+            wantBytes = true,
+        ) {
+            // 服务端按 long 读超时参数（与 CODE_DISPLAY_CAPTURE 的等待同一教训）：
+            // 写 int 只是凑巧在小端上读出同一个数，对上补齐字节就是拿一个随机上限去取帧。
+            it.writeInt(display)
+            it.writeLong(waitMs)
+        }) {
+            is RemoteTxn.Done -> txn.value
+            is RemoteTxn.GaveUp -> {
+                runLog.warn(
+                    LogSubsystem.BACKEND,
+                    LogEvent.BACKEND_FAILURE,
+                    "cap" to CAP_PREVIEW,
+                    "code" to remoteGiveUpReason("panel preview", txn.waitedMs, txn.submittedBeforeExpiryMs),
+                )
+                return null
+            }
+        }
+        if (reply.code != ShellProtocol.PREVIEW_OK) {
+            // THROTTLED/BUSY 是轮询节奏内的正常回话（调用方保留上一帧），不告警；
+            // 其余失败落一条 warn，只记失败码与原因短语，不记任何帧内容。
+            if (reply.code != ShellProtocol.PREVIEW_THROTTLED && reply.code != ShellProtocol.PREVIEW_BUSY) {
+                runLog.warn(
+                    LogSubsystem.BACKEND,
+                    LogEvent.BACKEND_FAILURE,
+                    "cap" to CAP_PREVIEW,
+                    "code" to "${reply.code}: ${reply.reason}",
+                )
+            }
+            return null
+        }
+        return reply.bytes?.takeIf { it.isNotEmpty() }
+    }
+
     /** 显示事务统一走受限执行器；本地等待时长由调用方按预算算好传入。 */
     private suspend fun displayTransaction(
         cap: String,
         code: Int,
         waitMs: Long,
         wantDescriptor: Boolean = false,
+        wantBytes: Boolean = false,
         write: (Parcel) -> Unit = {},
     ): RemoteTxn<DisplayReply> = transactBounded(cap, "display", waitMs) {
-        rawTransactDisplay(code, wantDescriptor, write)
+        rawTransactDisplay(code, wantDescriptor, wantBytes, write)
     }
 
     /**
      * 显示事务的裸收发：在受限执行器线程上跑，不读也不改本地缓存。
      * 回负 code 与原因表示服务端没答上，与「服务端答了、答案是负」分开。
+     *
+     * `transact` 回 false 的一条重要语义是协议兼容：旧版本用户服务不认识新事务码，
+     * 走 `Binder.onTransact` 默认分支返回 false（即「不支持」），该分支返回负 code ——
+     * 调用方按「服务端未应答」处理，预览通路据此返回 null（见 [previewFrame]）。
      */
     private fun rawTransactDisplay(
         code: Int,
         wantDescriptor: Boolean = false,
+        wantBytes: Boolean = false,
         write: (Parcel) -> Unit = {},
     ): DisplayReply {
         val target = binder ?: return DisplayReply(-1, "shizuku service binder unavailable", null)
@@ -2589,7 +2677,9 @@ class ShizukuBackend(
                 val status = reply.readInt()
                 val reason = reply.readString() ?: ""
                 val descriptor = if (wantDescriptor && status == 0) reply.readFileDescriptor() else null
-                DisplayReply(status, reason, descriptor)
+                // 字节只在成功时读：失败回包的正文到 reason 为止，再多读就是对不上的协议。
+                val bytes = if (wantBytes && status == 0) reply.createByteArray() else null
+                DisplayReply(status, reason, descriptor, bytes)
             }
         } catch (dead: RemoteException) {
             DisplayReply(-1, "service dead", null)
@@ -2662,6 +2752,18 @@ class ShizukuBackend(
 
         /** 实时流两条事务在受限等待日志里的 cap 短名（REMOTE_SUBMITTED/REMOTE_GIVE_UP）。 */
         internal const val CAP_STREAM = "stream"
+
+        /** 面板预览事务在受限等待/失败日志里的 cap 短名（与 stream/screenshot 同一套台账）。 */
+        internal const val CAP_PREVIEW = "preview"
+
+        /**
+         * 预览事务的远端等待默认值：编码在服务端是百毫秒量级，节流门在毫秒内回话；
+         * 2 秒装得下一次往返还有余量（节流内的请求回得更快）。
+         */
+        private const val PREVIEW_TXN_WAIT_MS = 2_000L
+
+        /** 预览一次调用的预算上限：面板预览不该把一次调用预算拉到秒级以上。 */
+        private const val PREVIEW_MAX_BUDGET_MS = 10_000L
 
         /** 面板输入的 cap 短名（非 CapabilityId 调用，等待记账/日志用）。 */
         internal const val CAP_PANEL_INPUT = "panel_input"

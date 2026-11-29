@@ -1,9 +1,10 @@
 package com.dshbox.app.service
 
 /**
- * DSHBox 自有插件包（`mobile-adapt` / `mobile-pilot`）「装配态探测」的脚本构造与结果解析。
+ * DSHBox 自有插件包（`mobile-adapt` / `mobile-pilot` 等）「装配态探测」的
+ * 脚本构造与结果解析。
  *
- * 两个包共用这一份：包名、装配目录、暂存目录都作为参数传入，判定语义完全一致 ——
+ * 各包共用这一份：包名、装配目录、暂存目录都作为参数传入，判定语义完全一致 ——
  * 它们在 profile 里的存在形式相同（`node_modules/@local/<包名>` + `dsh.profile.bundles` 里的一行），
  * 因此没有理由各写一套。
  *

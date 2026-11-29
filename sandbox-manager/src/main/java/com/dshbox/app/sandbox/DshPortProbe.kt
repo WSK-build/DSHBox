@@ -24,8 +24,8 @@ import java.net.ServerSocket
  */
 object DshPortProbe {
 
-    /** 从默认端口 3080 起最多试 20 个端口（3080..3099）。 */
-    const val PORT_COUNT = 20
+    /** 从默认端口 3080 起最多试 20 个端口（3080..3099），宽度取自 [Constants.DSH_PROBE_PORT_COUNT]。 */
+    const val PORT_COUNT = Constants.DSH_PROBE_PORT_COUNT
 
     /**
      * 探测第一个可用端口；绑定尝试抽象为 [tryBind] 以便 JVM 单测注入

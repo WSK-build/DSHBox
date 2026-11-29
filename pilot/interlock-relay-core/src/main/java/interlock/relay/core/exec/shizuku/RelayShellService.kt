@@ -218,6 +218,21 @@ class RelayShellService @JvmOverloads constructor(
             true
         }
 
+        ShellProtocol.CODE_DISPLAY_PREVIEW -> {
+            // 悬浮球面板的低频预览：独立于截图/录屏/实时流的只读取帧通道（见
+            // [PanelPreview]）。入参 (displayId, 等待上限毫秒)；出参 (状态码, 说明[, 字节])。
+            // 字节只在成功时写：失败回包的正文是状态码与一句原因，宿主按码作答。
+            val requested = data.readInt()
+            val waitMs = data.readLong()
+            val preview = PanelPreview.capture(requested, waitMs)
+            reply?.writeInt(preview.status)
+            reply?.writeString(preview.note)
+            if (preview.status == ShellProtocol.PREVIEW_OK && preview.bytes != null) {
+                reply?.writeByteArray(preview.bytes)
+            }
+            true
+        }
+
         ShellProtocol.CODE_TASKS_MOVE -> {
             // 面板搬迁：把一个 RootTask 整体搬到目标显示。root 解析在宿主侧
             // （TrustedTasks.rootOf），这里只执行命令并把成败判定如实回。
@@ -1270,6 +1285,16 @@ class RelayShellService @JvmOverloads constructor(
          */
         internal fun <R> withLatestFrame(block: (android.media.Image) -> R): R? = latestFrame.with(block)
 
+        /**
+         * 面板预览的取帧入口：在持有器锁内把最新一帧的像素**复制**成一份 Bitmap
+         * （读不消费，帧本身仍留给截图/录屏/流会话），无帧回 null。
+         * 缩放与压缩由调用方在锁外做：持有器锁内只做像素复制，别让帧泵等一次 JPEG。
+         * 调用方负责 recycle 返回的 Bitmap。
+         */
+        internal fun copyLatestFrame(): Bitmap? = runCatching {
+            latestFrame.with { frame -> bitmapFromFrame(frame, 0) }
+        }.getOrNull()
+
         /** 带代际的读：帧没换过时返回的 version 不变，流会话据此区分“新帧/还是上一帧”。 */
         internal fun <R> withLatestFrameVersioned(block: (android.media.Image, Long) -> R): R? =
             latestFrame.withVersion(block)
@@ -2241,6 +2266,269 @@ class RelayShellService @JvmOverloads constructor(
          * 只约束"还走得动"的会话由 watchdog 中断收场。
          */
         private const val MAX_SESSION_MS = 30L * 60L * 1_000L
+    }
+
+    /**
+     * 悬浮球面板的低频预览通道（独立取帧通路，CODE_DISPLAY_PREVIEW 的服务端本体）。
+     *
+     * 与 [TrustedDisplay.capture]（截图/录屏）和 [StreamSession]（实时流）的关系：
+     * - 帧源同一个：帧泵换进 `LatestFrameHolder` 的那一帧，本通道**读不消费**，不影响
+     *   截图/录屏/流的取帧；也不建流会话、不占 /stream 连接、不起第二条帧泵；
+     * - 形状不同：一问一答回一段 JPEG 字节（最长边 ≤[MAX_LONG_SIDE]、质量 [JPEG_QUALITY]），
+     *   字节直接写在回包里，不落 fd、不落任何路径 —— 预览只回给发起绑定的那个宿主进程，
+     *   屏幕内容不进任何全局可寻的地方，也不进任何日志（回包正文只有尺寸与失败码）；
+     * - 节流在服务端：同一 display 两次成功取帧间隔小于 [MIN_INTERVAL_MS] 的请求直接回
+     *   「未到时间」（[ShellProtocol.PREVIEW_THROTTLED]），调用方保留上一帧 —— 低频的
+     *   量级由服务端固定，不依赖每个调用方自行限制。
+     *
+     * 线程：像素复制必须发生在持有器锁内（帧只在那里有效），缩放与 JPEG 编码排在
+     * 单条守护线程（[encodePool]）上串行，binder 线程只等一个有限的结果 —— 一次
+     * 720px 的 JPEG 编码是百毫秒量级，等得到；等到不了就按失败作答，不把 binder
+     * 线程押在一次预览上。
+     *
+     * 本对象的设备路径（Image/Bitmap/编码器）没有 JVM 可测面；判据的可测部分
+     * （缩放尺寸 [scaledSize]、节流判定 [gateVerdict]）是纯函数，JVM 单测穷举。
+     */
+    internal object PanelPreview {
+
+        /** 一次预览事务的结局：状态码（ShellProtocol.PREVIEW_*）、一句说明、成功时的字节。 */
+        internal class PreviewOutcome(val status: Int, val note: String, val bytes: ByteArray?)
+
+        /** 节流判定（纯判据，JVM 单测穷举间隔边界）：放行 / 未到间隔 / 上一帧还在编码。 */
+        internal enum class Gate { PROCEED, THROTTLED, BUSY }
+
+        /**
+         * 节流与互斥的合并判定。
+         * - 编码中 → BUSY：单条编码线程只处理一帧，后续请求保留上一帧，不排队堆积；
+         * - 距 `lastSuccessMs` 不到 [MIN_INTERVAL_MS] → THROTTLED；间隔恰好等于下限的
+         *   一次放行（「≥间隔」的边界归成功侧）；
+         * - 从未成功过（lastSuccessMs=0）不设门槛：面板第一次打开必须立刻有画面。
+         */
+        internal fun gateVerdict(nowMs: Long, lastSuccessMs: Long, inFlight: Boolean, minIntervalMs: Long): Gate = when {
+            inFlight -> Gate.BUSY
+            lastSuccessMs > 0L && nowMs - lastSuccessMs < minIntervalMs -> Gate.THROTTLED
+            else -> Gate.PROCEED
+        }
+
+        /**
+         * 预览缩放的目标尺寸（纯函数，JVM 单测穷举）：最长边压到 [maxLongSide]、保持
+         * 宽高比、**不放大**。两侧非正（拿不到有效帧尺寸）或上限非正回 null，调用方按
+         * 编码失败作答 —— 猜一个尺寸去缩放只会得到一幅谁也没见过的画面。
+         */
+        internal fun scaledSize(width: Int, height: Int, maxLongSide: Int): Pair<Int, Int>? {
+            if (width <= 0 || height <= 0 || maxLongSide <= 0) return null
+            val longest = maxOf(width, height)
+            if (longest <= maxLongSide) return width to height
+            // 比例用 long 中间量算：判据不依赖「720 * 2560 恰好还在 int 里」这种巧合。
+            val scaledWidth = (width.toLong() * maxLongSide / longest).toInt().coerceAtLeast(1)
+            val scaledHeight = (height.toLong() * maxLongSide / longest).toInt().coerceAtLeast(1)
+            return scaledWidth to scaledHeight
+        }
+
+        /** 预览编码的独占通道：单条守护线程串行，两个并发请求不会同时各编一份整帧。 */
+        private val encodePool: java.util.concurrent.ExecutorService =
+            java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "relay-preview-encode").apply { isDaemon = true }
+            }
+
+        private val gateLock = Any()
+
+        /** 上一次成功取帧的时刻（elapsedRealtime 基准）；0 = 从未成功。 */
+        @Volatile
+        private var lastSuccessMs = 0L
+
+        /** 上一次成功/请求对应的 displayId；换屏时把节流清零。 */
+        @Volatile
+        private var lastDisplayId = -1
+
+        /** 有没有一帧还在编码（gate 预订到编码收尾之间为 true）。 */
+        @Volatile
+        private var inFlight = false
+
+        /**
+         * 一次预览事务。任何失败都收成 [PreviewOutcome]，不把异常放出 onTransact ——
+         * 这个进程同时服务三条 shell 能力与那块屏（见 [dispatch] 的同一说明）。
+         */
+        fun capture(requestedDisplay: Int, waitMs: Long): PreviewOutcome {
+            // 屏对账放在 binder 线程上做（只读 volatile 字段）：请求里的编号与本进程持有
+            // 的不一致时，屏上的内容不属于这次预览的请求方 —— 换屏竞态要如实回错，而不是
+            // 把上一块屏的画面递给等这一块的那个人。
+            val held = TrustedDisplay.displayId
+            if (requestedDisplay < 0 || held < 0) {
+                return PreviewOutcome(ShellProtocol.PREVIEW_NO_DISPLAY, "no trusted display", null)
+            }
+            if (held != requestedDisplay) {
+                return PreviewOutcome(
+                    ShellProtocol.PREVIEW_NO_DISPLAY,
+                    "display $requestedDisplay is not held here (current: $held)",
+                    null,
+                )
+            }
+            val now = android.os.SystemClock.elapsedRealtime()
+            val verdict = synchronized(gateLock) {
+                // 节流按屏分别计：换到另一块屏后的第一帧不能被上一块屏的成功时间挡住。
+                if (lastDisplayId != requestedDisplay) {
+                    lastDisplayId = requestedDisplay
+                    lastSuccessMs = 0L
+                }
+                val gate = gateVerdict(now, lastSuccessMs, inFlight, MIN_INTERVAL_MS)
+                if (gate == Gate.PROCEED) inFlight = true
+                gate
+            }
+            return when (verdict) {
+                Gate.THROTTLED -> PreviewOutcome(
+                    ShellProtocol.PREVIEW_THROTTLED,
+                    "preview throttle: next frame in ${(lastSuccessMs + MIN_INTERVAL_MS - now).coerceAtLeast(0L)}ms",
+                    null,
+                )
+                Gate.BUSY -> PreviewOutcome(
+                    ShellProtocol.PREVIEW_BUSY,
+                    "a previous preview encode is still running",
+                    null,
+                )
+                Gate.PROCEED -> encodeOnPool(requestedDisplay, waitMs)
+            }
+        }
+
+        /**
+         * 把编码丢进独占线程并等一个有限的结果。等待上限就是宿主递来的 [waitMs]
+         * （夹到 [MIN_WAIT_MS]..[MAX_WAIT_MS]）：编码慢于它就按失败作答，binder 线程
+         * 不能为一次预览无限地等。
+         */
+        private fun encodeOnPool(requestedDisplay: Int, waitMs: Long): PreviewOutcome {
+            // 等待超时后任务仍在运行：结果无人接收，不能再写 lastSuccessMs 消耗节流窗口；
+            // inFlight 也由编码线程复位，避免「仍在编码 / 已放行」的状态不一致窗口。
+            val abandoned = java.util.concurrent.atomic.AtomicBoolean(false)
+            try {
+                val future = try {
+                    encodePool.submit(
+                        java.util.concurrent.Callable { encodeTask(requestedDisplay) { !abandoned.get() } },
+                    )
+                } catch (rejected: Throwable) {
+                    // 提交失败时 encodeTask 不会执行、其 finally 也不会复位闸门：
+                    // 该分支执行回退放行，避免此后所有预览永久 BUSY。
+                    synchronized(gateLock) { inFlight = false }
+                    return PreviewOutcome(
+                        ShellProtocol.PREVIEW_ENCODE_FAILED,
+                        "preview encoder rejected the task: ${rejected.javaClass.simpleName}",
+                        null,
+                    )
+                }
+                return future.get(waitMs.coerceIn(MIN_WAIT_MS, MAX_WAIT_MS), TimeUnit.MILLISECONDS)
+            } catch (_: java.util.concurrent.TimeoutException) {
+                abandoned.set(true)
+                return PreviewOutcome(
+                    ShellProtocol.PREVIEW_ENCODE_FAILED,
+                    "preview encode did not finish within the wait limit",
+                    null,
+                )
+            } catch (_: InterruptedException) {
+                // binder 线程被打断（服务在收摊）：还原中断位；编码那半个自会收尾。
+                abandoned.set(true)
+                Thread.currentThread().interrupt()
+                return PreviewOutcome(ShellProtocol.PREVIEW_ENCODE_FAILED, "preview encode was interrupted", null)
+            } catch (broken: java.util.concurrent.ExecutionException) {
+                abandoned.set(true)
+                return PreviewOutcome(
+                    ShellProtocol.PREVIEW_ENCODE_FAILED,
+                    "preview encode failed: ${broken.cause?.javaClass?.simpleName ?: "unknown"}",
+                    null,
+                )
+            }
+        }
+
+        /**
+         * 编码线程上的本体：锁内复制像素、锁外缩放压缩；Bitmap 无论成败都回收。
+         * 只有成功才记 [lastSuccessMs] —— 失败的那次不重置节流，下一问随时可以重试。
+         */
+        private fun encodeTask(
+            requestedDisplay: Int,
+            publishResult: () -> Boolean,
+        ): PreviewOutcome {
+            try {
+            // 预览是一次真实的用屏：空闲计时器按它续期（面板开着时屏不会被空闲收走）。
+            TrustedDisplay.touch()
+            // gate 放行到本任务起跑之间可能隔了一次排队：屏若已换过，帧源就是另一块屏
+            // ——与帧泵的 `reader == images` 同一道门，不把新屏的第一帧递给旧编号的请求。
+            if (TrustedDisplay.displayId != requestedDisplay) {
+                return PreviewOutcome(
+                    ShellProtocol.PREVIEW_NO_DISPLAY,
+                    "display changed while the preview was queued (current: ${TrustedDisplay.displayId})",
+                    null,
+                )
+            }
+            val frame = runCatching { TrustedDisplay.copyLatestFrame() }.getOrNull()
+                ?: return PreviewOutcome(
+                    ShellProtocol.PREVIEW_NO_FRAME,
+                    "no frame is available on the trusted display yet",
+                    null,
+                )
+            // 复制前后各对一次账：复制期间可能换屏，新屏的帧不能回给请求旧屏编号的人。
+            if (TrustedDisplay.displayId != requestedDisplay) {
+                runCatching { frame.recycle() }
+                return PreviewOutcome(
+                    ShellProtocol.PREVIEW_NO_DISPLAY,
+                    "display changed while copying the preview frame",
+                    null,
+                )
+            }
+            var scaled: Bitmap? = null
+            try {
+                val (w, h) = scaledSize(frame.width, frame.height, MAX_LONG_SIDE)
+                    ?: return PreviewOutcome(
+                        ShellProtocol.PREVIEW_ENCODE_FAILED,
+                        "frame has degenerate dimensions ${frame.width}x${frame.height}",
+                        null,
+                    )
+                scaled = if (w == frame.width && h == frame.height) {
+                    frame
+                } else {
+                    Bitmap.createScaledBitmap(frame, w, h, true)
+                }
+                val buffer = java.io.ByteArrayOutputStream(PREVIEW_BYTE_ESTIMATE)
+                if (!scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, buffer)) {
+                    return PreviewOutcome(ShellProtocol.PREVIEW_ENCODE_FAILED, "JPEG compress returned false", null)
+                }
+                // 只有结果仍有人接收、且期间没有换屏时才记账：超时后无人读取的一帧，
+                // 或旧屏迟到的结果，都不得占用新屏的节流窗口。
+                if (publishResult() && TrustedDisplay.displayId == requestedDisplay) {
+                    lastSuccessMs = android.os.SystemClock.elapsedRealtime()
+                }
+                return PreviewOutcome(ShellProtocol.PREVIEW_OK, "${w}x${h}", buffer.toByteArray())
+            } catch (broken: Throwable) {
+                return PreviewOutcome(
+                    ShellProtocol.PREVIEW_ENCODE_FAILED,
+                    "preview encode failed: ${broken.javaClass.simpleName}",
+                    null,
+                )
+            } finally {
+                runCatching { scaled?.recycle() }
+                // 未缩放时 scaled === frame：recycle 幂等，两处都调不炸。
+                runCatching { frame.recycle() }
+            }
+            } finally {
+                // 编码线程真正收工才放行下一次预览：binder 超时返回不算收工。
+                synchronized(gateLock) { inFlight = false }
+            }
+        }
+
+        /** 预览编码的等待下限：夹掉宿主误传的 0/负值，不把它直接当成「1ms 必超时」。 */
+        private const val MIN_WAIT_MS = 50L
+
+        /** 预览编码的等待上限：720px 的 JPEG 是百毫秒量级，3 秒还编不完就不是快慢问题了。 */
+        private const val MAX_WAIT_MS = 3_000L
+
+        /** 预览目标：最长边 ≤720px（悬浮球上的小窗，250ms 节拍的低频刷新足够）。 */
+        private const val MAX_LONG_SIDE = 720
+
+        /** JPEG 质量：预览要的是「看得清在做什么」，不是像素级保真。 */
+        private const val JPEG_QUALITY = 70
+
+        /** 720 长边的 JPEG 实测量级（几十~两百 KB）：按它预置缓冲，编码中途不再反复扩容。 */
+        private const val PREVIEW_BYTE_ESTIMATE = 128 * 1024
+
+        /** 服务端节流间隔，与 [ShellProtocol.PREVIEW_MIN_INTERVAL_MS] 同一数值。 */
+        private const val MIN_INTERVAL_MS = ShellProtocol.PREVIEW_MIN_INTERVAL_MS
     }
 
     private companion object {

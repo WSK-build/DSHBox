@@ -24,8 +24,11 @@ import java.util.UUID
 /**
  * 「DSHBox 专属适配插件」开关的状态与动作。
  *
+ * 首页 Cordis 页签的自有插件卡（与其他随包插件开关并行）承载本控制器的开关行；
+ * 插件市场页对随包插件只做显示（`@local/` 非第三方，在已安装列表自然出现），不放开关。
+ *
  * 与设置页里那套装配逻辑同源（同样的 guest 命令、同样的偏好键），只是入口搬到了
- * 插件面板：开关状态用本地偏好做瞬时响应；与 guest 实际状态的对齐由 `SandboxService`
+ * 面板：开关状态用本地偏好做瞬时响应；与 guest 实际状态的对齐由 `SandboxService`
  * 在启动期与 DSH 就绪时完成（探测到缺失就按当前开关把包装配到位）。
  *
  * 既有适配开关**默认开启**（键**从未写过**时才置 true；写过之后一律不再改动，
@@ -139,8 +142,10 @@ class AdapterPluginController(
                         context.getString(R.string.pm_adapt_restart_hint),
                     android.widget.Toast.LENGTH_SHORT,
                 )
-            } else if (!target) {
-                // 装配失败时把 guest 侧回滚一遍，避免留下半装配状态。
+            } else if (target) {
+                // 安装失败：把 guest 侧回滚干净，避免留下半装配的 node_modules。
+                // （卸载失败不重跑卸载 —— 那一步已经失败过，重跑不会改变结果；
+                //  下次启动的 ensureOwnPlugin 会按开关补装。）
                 withContext(Dispatchers.IO) {
                     sandbox.runGuestCommand(
                         "chmod -R u+w $PROFILE_DIR/node_modules/@local/dsh-mobile-adapt 2>/dev/null || true; " +
@@ -180,8 +185,10 @@ class AdapterPluginController(
                         context.getString(R.string.pm_adapt_restart_hint),
                     android.widget.Toast.LENGTH_SHORT,
                 )
-            } else if (!target) {
-                // 装配失败时把 guest 侧回滚一遍，避免留下半装配状态。
+            } else if (target) {
+                // 安装失败：把 guest 侧回滚干净，避免留下半装配的 node_modules。
+                // （卸载失败不重跑卸载 —— 那一步已经失败过，重跑不会改变结果；
+                //  下次启动的 ensureOwnPlugin 会按开关补装。）
                 withContext(Dispatchers.IO) {
                     sandbox.runGuestCommand(
                         "chmod -R u+w $MOBILE_PILOT_PROFILE_PKG 2>/dev/null || true; " +
@@ -370,6 +377,7 @@ class AdapterPluginController(
 
         /** mobile-pilot 包装配后在 profile 内的落点（由 install.sh 建立）。 */
         const val MOBILE_PILOT_PROFILE_PKG = "$PROFILE_DIR/node_modules/@local/mobile-pilot"
+
 
         const val PREF_BROWSER_PLUGIN_ENABLED = Constants.PREF_BROWSER_PLUGIN_ENABLED
 

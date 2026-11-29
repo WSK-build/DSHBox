@@ -364,9 +364,9 @@
     <string name="home_metrics_memory">内存</string>
     <string name="home_metrics_storage">存储</string>
     <string name="home_update_highlights_title">版本更新要点（v%1$s）</string>
-    <string name="home_update_highlights_added">新增：\n1. 手机助手新增全局档位与自定义预设：默认配置、全部禁止、全部询问审批、全部完全访问一键切换，40 条普通能力可保存复用；全新安装自动写入推荐档位，老用户升级不改已选档位；\n2. 新增受保护应用名单：名单内应用不能被助手启动、读取或操作，审批等待期间加入也立即生效（完全 Shizuku / ADB / root 通道不受名单限制）；\n3. 新增完全 Shizuku 能力开关（默认关闭）：独立于普通能力审批，可执行表外命令，并显示当前执行身份与开启条件；\n4. 新增「设备状态」能力：一次读取时间、电量、屏幕、网络、音量、亮度与设备信息，无需 Shizuku、不弹权限框；\n5. DSH 右侧栏新增虚拟屏实时预览：支持点按、滑动、返回、主页、刷新、旋转、移到主屏、移回虚拟屏、释放虚拟屏；释放只关闭屏上应用，不把任务搬回主屏。</string>
-    <string name="home_update_highlights_fixed">修复：\n1. 审批入口不再缺失或重复：同一时刻只保留一处，离开助手页先悬浮卡、挂不上再通知；「本会话允许」覆盖所有询问审批能力；\n2. 三档位审批口径统一：修复已选「完全访问」仍被二次拦截的问题；「询问审批」仍逐次确认，「禁止」仍直接拒绝；\n3. 后台优先按目标落点执行：无法后台完成时明确说明降级原因，不再静默切到前台；结果未知不自动重放；\n4. Shizuku 未运行、未授权、用户服务未连接分别提示，不再笼统显示“服务未开启”；\n5. 通知发送后核实可见性，未核实可见时按结果未知回包，不再当成“已发送”；\n6. 大屏建可信屏按安全尺寸创建，无法安全建屏时明确回退前台，不再反复建屏失败。</string>
-    <string name="home_update_highlights_improved">优化：\n1. 媒体读取由图片、视频扩展为图片、视频、音频三类，一次只读一类，按类校验权限；\n2. 麦克风录音单次上限由 30 秒提升到 120 秒，等待预算同步放宽。</string>
+    <string name="home_update_highlights_added">新增：\n1. DSH 本机 API 探测与通知：悬浮球面板支持会话列表、当前会话转录、流式回复与发送消息；新会话或运行中的会话自动跟随，快速完成可补发完成信号；新增对话结束通知与任务完成震动（600 字预览，按会话去重）；\n2. 悬浮球与悬浮面板：支持拖动、贴边收边、图钉、顶部拖动、右下角缩放；对话/虚拟屏页签常驻，底部键盘行可直接输入；虚拟屏预览使用独立低频 JPEG 通道，可展开填满面板，展开后仍可拖动和缩放；\n3. 开机、应用自启与保活：新增开机接收器、打开应用自动拉起沙箱与 DSH，组合启动等待 bootstrap 完成后再先起沙箱、后起 DSH；新增前台亮屏、桌面悬浮球、熄屏继续运行开关；\n4. 容器文件入口：系统文件选择器新增 guest /root 合并视图，支持 projects、共享区与 guest home 的浏览和读写；\n5. 设置页二级结构：通用设置、权限与保活二级页，统一系统页解析，候选不可用时回退应用详情页。</string>
+    <string name="home_update_highlights_fixed">修复：\n1. Gecko 版不再固定 3080，两个渲染变体统一在 3080..3099 区间自适应；状态桥、page-compat 与健康检查整链支持区间端口；\n2. 健康检查带 launchToken 探活，端口上的其他服务返回 401/403 时不再被误判为 DSH 就绪；\n3. System WebView 键盘底部的固定空隙已移除，页面高度直接贴键盘顶；\n4. Gecko 键盘弹起后左右侧栏与 composer 不跟随：原生按 IME inset 缩 GeckoView，页面侧按 visualViewport 收窄 AppFrame；\n5. 插件市场安装身份只认 npm 名，不再用 GitHub 短名兜底，修复同名包误判“已安装”；\n6. 唤醒锁销毁竞态收口，服务销毁后不再残留唤醒锁；\n7. 开发者模式恢复：Root 开启标记、ADB server 与连接目标跨重启恢复，启动不再无条件删除 root CLI；\n8. 适配器插件安装失败时只清理半装配文件，不再误走卸载失败分支。</string>
+    <string name="home_update_highlights_improved">优化：\n1. 设置页主页收敛为入口行，二级页承载详细设置，从二级页返回时保留原滚动位置；\n2. 文件页与容器文件入口共用 SandboxFiles 路径映射，避免两份映射逻辑。</string>
     <string name="home_update_highlights_support">开发者业余维护，如果觉得有帮助可以点个 Star 支持。</string>
     <string name="home_update_highlights_star">去 GitHub 点 Star</string>
     <string name="home_update_highlights_feedback">问题反馈/建议</string>
@@ -631,7 +631,7 @@
     <string name="settings_sandbox_start">启动沙箱</string>
     <string name="settings_sandbox_stop">停止沙箱</string>
     <string name="settings_section_about">关于</string>
-    <string name="settings_section_general">通用</string>
+    <string name="settings_section_general">通用设置</string>
     <string name="settings_section_dsh">DSH</string>
     <string name="settings_section_permissions">权限</string>
     <string name="settings_section_sandbox">沙盒</string>
@@ -976,4 +976,48 @@
     <string name="dsh_renderer_system_advice">若实际 DSH 报告显示能力缺失，请通过设备支持的更新渠道升级 WebView 提供方。可选择的提供方由系统和厂商决定；修改 UA 不会升级内核。</string>
     <string name="dsh_renderer_preparing_attachment">正在准备附件</string>
     <string name="dsh_renderer_prepared_bytes">已准备 %1$s MiB</string>
-</resources>
+
+    <!-- 权限与保活（keep-alive）分组：开关全部默认关闭 -->
+    <string name="settings_section_keep_alive">权限与保活</string>
+    <string name="settings_toggle_on">开启</string>
+    <string name="settings_toggle_off">关闭</string>
+    <string name="settings_battery_opt_title">允许后台运行（系统电池优化）</string>
+    <string name="settings_battery_opt_allowed">已允许</string>
+    <string name="settings_battery_opt_not_allowed">未允许</string>
+    <string name="settings_bg_hogs_title">允许后台高耗电</string>
+    <string name="settings_autostart_title">允许自启动</string>
+    <string name="settings_open_system">去设置</string>
+    <string name="settings_open_failed">无法打开系统设置</string>
+    <string name="settings_keep_screen_on">前台保持亮屏（整个应用）</string>
+    <string name="settings_keep_floating_ball">桌面悬浮球</string>
+    <string name="settings_keep_wakelock">熄屏后继续运行</string>
+    <string name="keepalive_ball_status_running">DSH 运行中</string>
+    <string name="keepalive_ball_status_stopped">DSH 已停止</string>
+    <string name="keepalive_ball_status_starting">DSH 启动中</string>
+    <string name="keepalive_ball_status_sandbox_only">沙箱运行中 · DSH 已停止</string>
+    <string name="keepalive_ball_status_error">启动失败</string>
+    <string name="keepalive_ball_conversation_none">暂无对话</string>
+    <string name="keepalive_ball_tab_chat">对话</string>
+    <string name="keepalive_ball_tab_preview">虚拟屏</string>
+    <string name="keepalive_ball_pin">固定</string>
+    <string name="keepalive_ball_unpin">关闭</string>
+    <string name="keepalive_ball_role_user">你</string>
+    <string name="keepalive_ball_role_dsh">DSH</string>
+    <string name="keepalive_ball_session_pick">点击刷新会话列表</string>
+    <string name="keepalive_ball_session_empty">暂无会话</string>
+    <string name="keepalive_ball_session_running">运行中</string>
+    <string name="keepalive_ball_input_open">输入</string>
+    <string name="keepalive_ball_input_send">发送</string>
+    <string name="keepalive_ball_input_hint">给 DSH 发消息…</string>
+    <string name="keepalive_ball_send_failed">发送失败</string>
+    <string name="keepalive_ball_preview_empty">虚拟屏未开启</string>
+    <string name="keepalive_ball_preview_expand">展开虚拟屏</string>
+    <string name="keepalive_ball_preview_collapse">收起虚拟屏</string>
+    <string name="settings_app_autostart">打开应用或开机时自启沙箱和DSH</string>
+
+    <!-- 会话信号（conversation signals）：通知渠道名与两项开关 -->
+    <string name="signal_channel_name">对话通知</string>
+    <string name="signal_done_title">对话已完成</string>
+    <string name="signal_notify_toggle">对话结束通知</string>
+    <string name="signal_vibrate_toggle">任务完成震动</string>
+    </resources>

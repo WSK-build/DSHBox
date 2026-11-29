@@ -13,6 +13,7 @@
     <string name="dev_root_subtitle">Ejecutar comandos como root (uid 0)</string>
     <string name="dev_root_subtitle_unrooted">Este dispositivo no tiene root; este canal no está disponible.</string>
     <string name="dev_root_guidance_unrooted">No se ha encontrado un su ejecutable en este dispositivo. El canal Root requiere un dispositivo rooteado (Magisk / KernelSU / APatch, etc.) cuyo gestor de root no oculte su a esta app (por ejemplo, DenyList u Ocultar aplicación de Magisk). Sin root o sin autorización, el interruptor queda deshabilitado y el ejecutor no se inicia; los ajustes de abajo siguen siendo visibles y configurables.</string>
+    <string name="dev_root_resume_pending">Root estaba activado antes del último reinicio y el ejecutor se está restaurando automáticamente. Si esta nota no desaparece, la autorización de su fue rechazada o no está disponible; apaga y enciende el interruptor para reintentarlo.</string>
 
     <string name="dev_section_transport">Conexión</string>
     <string name="dev_transport_unix">Socket Unix (solo esta app y el sandbox)</string>

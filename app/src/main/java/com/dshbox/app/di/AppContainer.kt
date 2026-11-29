@@ -21,4 +21,6 @@ class AppContainer(
     val runtimeUpdateManager: RuntimeUpdateManager,
     val onlineRuntimeImportManager: OnlineRuntimeImportManager,
     val instanceRegistry: InstanceRegistry,
+    val dshApiConnector: com.dshbox.agentapi.dsh.DshApiConnector,
+    val conversationStore: com.dshbox.app.remote.DshConversationStore,
 )

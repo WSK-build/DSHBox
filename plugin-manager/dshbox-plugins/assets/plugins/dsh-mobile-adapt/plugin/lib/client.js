@@ -1064,6 +1064,13 @@ window.__ModuleLoader__.load({
       function apply() {
         // 开关关闭：逻辑失效并还原（零 DOM 残留）。
         if (!getEnabled || !getEnabled()) { if (PINNED) restore(); return; }
+        // frame keyboard 生效时整页高度已由侧栏/AppFrame 收窄，不再叠加
+        // 顶栏 translate 与 scrollBody padding，避免双重补偿。
+        if (window.__dshGeckoKeyboardFrameActive === true) {
+          pinSpace(0);
+          if (PINNED) restore();
+          return;
+        }
         var el = findTopBar();
         if (!el) { if (PINNED) restore(); return; }
         observeHeaderParent(el);
@@ -1110,12 +1117,117 @@ window.__ModuleLoader__.load({
       // 挂载后跑一次（键盘已在弹起状态时也能立即钉住）。
       composerFocusActive = composerFocused();
       setTimeout(scheduleApply, 0);
+      // frame keyboard 切换时主动重算一次顶栏，避免它停留在旧的 pin 状态。
+      window.__dsh_kb_topbar_refresh = scheduleApply;
+    }
+    // =====================================================================
+    // 0a-2) Gecko 专属：按 visualViewport 收窄 AppFrame，让左右侧栏跟随
+    // =====================================================================
+    // GeckoView 在部分版本/窗口模式下只把键盘变成 visualViewport 的收缩/平移，
+    // layout viewport 不动；原生 View 高度变化不会让 DSH 的 grid 列重排。
+    // 若某个内核把键盘算进 layout viewport（vvHeight >= innerHeight），页面已
+    // 自行 reflow，本函数直接返回。其余情况下，本函数仅调整 centerCol/sidebarCol
+    // 的最近公共祖先（AppFrame）高度，不修改 html/body/composer 的包含块。
+    function installGeckoKeyboardFrame(getEnabled) {
+      if (window.__dshGeckoKeyboardFrame === true) return;
+      window.__dshGeckoKeyboardFrame = true;
+      if (!isGecko()) return;
+      var vv = window.visualViewport;
+      if (!vv) return;
+
+      var frame = null;
+      var saved = null;
+      var scheduled = false;
+
+      function isEditableFocus() {
+        var el = document.activeElement;
+        if (!el || typeof el.tagName !== 'string') return false;
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true;
+        if (typeof el.getAttribute === 'function' && el.getAttribute('contenteditable') === 'true') return true;
+        if (typeof el.getAttribute === 'function') {
+          var role = el.getAttribute('role');
+          if (role === 'textbox' || role === 'searchbox') return true;
+        }
+        return typeof el.closest === 'function' && el.closest('[data-composer-input]') !== null;
+      }
+
+      function findFrame() {
+        var center = document.querySelector('[class*="centerCol"]');
+        var side = document.querySelector('[class*="sidebarCol"]');
+        if (!center || !side) return null;
+        var node = center;
+        while (node && node !== document.documentElement && node !== document.body) {
+          if (typeof node.contains === 'function' && node.contains(side)) return node;
+          node = node.parentElement;
+        }
+        return null;
+      }
+
+      function restore() {
+        if (frame !== null && saved !== null && frame.isConnected !== false) {
+          frame.style.height = saved.height;
+          frame.style.minHeight = saved.minHeight;
+        }
+        frame = null;
+        saved = null;
+        window.__dshGeckoKeyboardFrameActive = false;
+        if (typeof window.__dsh_kb_topbar_refresh === 'function') {
+          try { window.__dsh_kb_topbar_refresh(); } catch (e) { /* noop */ }
+        }
+      }
+
+      function apply() {
+        if (!getEnabled || !getEnabled()) { restore(); return; }
+        var innerHeight = window.innerHeight || 0;
+        var vvHeight = Math.round(vv.height || 0);
+        var offsetTop = Math.max(0, Math.round(vv.offsetTop || 0));
+        var editable = isEditableFocus();
+        var next = findFrame();
+        if (innerHeight <= 0 || vvHeight <= 0 || vvHeight >= innerHeight || !editable) {
+          restore();
+          return;
+        }
+        if (!next) { restore(); return; }
+        if (frame !== next) {
+          restore();
+          frame = next;
+          saved = { height: frame.style.height || '', minHeight: frame.style.minHeight || '' };
+        }
+        var target = Math.min(innerHeight, vvHeight + offsetTop);
+        var height = target + 'px';
+        if (frame.style.height !== height) frame.style.height = height;
+        if (frame.style.minHeight !== '0') frame.style.minHeight = '0';
+        window.__dshGeckoKeyboardFrameActive = true;
+        if (typeof window.__dsh_kb_topbar_refresh === 'function') {
+          try { window.__dsh_kb_topbar_refresh(); } catch (e) { /* noop */ }
+        }
+      }
+
+      function scheduleApply() {
+        if (scheduled) return;
+        scheduled = true;
+        var run = function () {
+          scheduled = false;
+          try { apply(); } catch (e) { bootLog('kb-frame-fail:' + (e && e.message || e)); }
+        };
+        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(run);
+        else setTimeout(run, 0);
+      }
+
+      window.__dsh_kb_frame_restore = restore;
+      vv.addEventListener('resize', scheduleApply);
+      vv.addEventListener('scroll', scheduleApply);
+      window.addEventListener('resize', scheduleApply);
+      document.addEventListener('focusin', scheduleApply, true);
+      document.addEventListener('focusout', function () { setTimeout(scheduleApply, 0); }, true);
+      scheduleApply();
     }
     // 暴露内部实现给 standalone 测试（载入即执行、不影响插件正常加载路径）。
     exports.__test = {
       isGecko: isGecko,
       findTopBar: findTopBar,
       installGeckoTopBarPin: installGeckoTopBarPin,
+      installGeckoKeyboardFrame: installGeckoKeyboardFrame,
       pinSpace: pinSpace,
       keyboardReservedPadding: keyboardReservedPadding,
       // 开关行注入
@@ -1179,7 +1291,10 @@ window.__ModuleLoader__.load({
         if (style) style.disabled = !enabled; // 触控微调随开关热切换
         // 键盘修复的 transform 清理
         if (window.__dsh_kb_lift) { window.__dsh_kb_lift.style.transform = ''; window.__dsh_kb_lift = null; }
-        // Gecko 顶栏钉住清理：开关关闭时还原顶栏（即便键盘此刻正弹起）。
+        // Gecko 顶栏/AppFrame 清理：开关关闭时还原（即便键盘此刻正弹起）。
+        if (typeof window.__dsh_kb_frame_restore === 'function') {
+          try { window.__dsh_kb_frame_restore(); } catch (e) { /* noop */ }
+        }
         if (typeof window.__dsh_kb_topbar_restore === 'function') {
           try { window.__dsh_kb_topbar_restore(); } catch (e) { /* noop */ }
         }
@@ -1532,6 +1647,11 @@ window.__ModuleLoader__.load({
       // 9b) Gecko 键盘顶栏钉住（仅 Gecko；System WebView 零动作）。
       //     与 composer 上移逻辑（installKeyboardFix）共存：本段只处理顶栏、不碰 composer 卡片。
       //     开关关闭或 System WebView 下此处不进入安装路径（installGeckoTopBarPin 内部再二次守门）。
+      // frame 先于顶栏安装：视觉视口事件按注册顺序派发，frame 先置 active，
+      // 顶栏同一拍就会走互斥分支，避免「顶栏已 pin + frame 再收窄」的一帧双补偿。
+      try {
+        if (enabled && isGecko()) installGeckoKeyboardFrame(function () { return enabled; });
+      } catch (e) { bootLog('kb-frame-install-fail:' + (e && e.message || e)); }
       try {
         if (enabled && isGecko()) installGeckoTopBarPin(function () { return enabled; });
       } catch (e) { bootLog('gecko-topbar-fail:' + (e && e.message || e)); }

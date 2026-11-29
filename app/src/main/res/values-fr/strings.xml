@@ -386,9 +386,9 @@
     <string name="home_metrics_memory">Mémoire</string>
     <string name="home_metrics_storage">Stockage</string>
     <string name="home_update_highlights_title">Points clés de la mise à jour (v%1$s)</string>
-    <string name="home_update_highlights_added">Ajout :\n1. Niveaux globaux et configurations personnalisées pour l\'assistant téléphone : basculez les 40 capacités ordinaires d\'un coup entre « Configuration par défaut », « Tout bloquer », « Tout demander » et « Tout en accès complet », ou enregistrez une combinaison personnalisée pour la réutiliser ; les nouvelles installations reçoivent des valeurs recommandées et les utilisateurs existants conservent leurs niveaux choisis ;\n2. Liste d\'applications protégées : l\'assistant ne peut ni lancer, ni lire, ni manipuler les applications de la liste ; celles ajoutées pendant une confirmation en attente s\'appliquent immédiatement (les canaux Shizuku complet, ADB et root ne sont pas soumis à cette liste) ;\n3. Interrupteur « Capacité Shizuku complète » (désactivé par défaut) : indépendant des confirmations des capacités ordinaires, il autorise les commandes hors de la liste de verbes intégrée et affiche l\'identité d\'exécution actuelle ainsi que les conditions d\'activation ;\n4. Capacité « État de l\'appareil » : lit l\'heure, la batterie, l\'écran, le réseau, le volume, la luminosité et les informations de l\'appareil en un seul appel, sans Shizuku et sans boîte de dialogue d\'autorisation ;\n5. Aperçu en direct de l\'écran virtuel dans la barre latérale droite de DSH : appuyer, balayer, retour, accueil, actualiser, pivoter, déplacer vers l\'écran principal, revenir à l\'écran virtuel et libérer. Libérer ferme uniquement les applications de l\'écran virtuel et ne déplace pas les tâches vers l\'écran principal</string>
-    <string name="home_update_highlights_fixed">Correction :\n1. Les entrées de confirmation ne disparaissent plus et ne se dupliquent plus : une seule est affichée à la fois ; en quittant la page de l\'assistant, la carte flottante est essayée en premier, puis la notification en secours ; « Autoriser pour cette session » couvre désormais toutes les capacités réglées sur « Demander à chaque invocation » ;\n2. Comportement uniforme des niveaux : les capacités réglées sur « Accès complet » ne sont plus bloquées par une seconde couche de confirmation ; « Demander à chaque invocation » confirme toujours à chaque appel et « Bloqué » refuse toujours directement ;\n3. Le mode « Préférer le second plan » suit la destination de la cible : lorsqu\'une étape ne peut pas s\'exécuter en arrière-plan, la raison de la dégradation est indiquée au lieu de passer silencieusement au premier plan ; les résultats inconnus ne sont pas rejoués automatiquement ;\n4. Shizuku distingue désormais l\'absence d\'exécution, l\'absence d\'autorisation et la déconnexion du service utilisateur, avec l\'étape suivante pour chaque cas au lieu d\'un « service désactivé » générique ;\n5. Après l\'envoi d\'une notification, sa visibilité est vérifiée ; si elle ne peut pas être confirmée, le résultat est renvoyé comme inconnu au lieu d\'être considéré comme « envoyé » ;\n6. Les grands écrans créent des affichages virtuels de confiance à une taille sûre ; lorsqu\'un affichage sûr ne peut pas être créé, l\'application revient explicitement au premier plan au lieu d\'échouer à répétition</string>
-    <string name="home_update_highlights_improved">Amélioration :\n1. La lecture des médias passe des images et vidéos aux images, vidéos et audio, avec un seul type par appel et une vérification des autorisations par type ;\n2. La durée d\'enregistrement au microphone passe de 30 à 120 secondes par fois, avec le délai d\'attente élargi en conséquence</string>
+    <string name="home_update_highlights_added">Nouveautés :\n1. Détection et notifications de l’API locale DSH : le panneau flottant gère la liste des sessions, la transcription en cours, les réponses en streaming et l’envoi de messages ; les sessions nouvelles ou actives sont suivies automatiquement et les fins rapides peuvent encore émettre un signal ; les notifications et la vibration incluent un aperçu de 600 caractères et une déduplication par session ;\n2. Balle et panneau flottants : glisser, accrocher au bord, épingler, glisser depuis le haut et redimensionner en bas à droite ; les onglets discussion et écran virtuel restent visibles et la ligne du clavier permet la saisie directe ; l’aperçu utilise un canal JPEG indépendant à basse fréquence, peut remplir le panneau et reste déplaçable et redimensionnable ;\n3. Démarrage automatique et maintien : récepteur de démarrage, lancement automatique du sandbox et de DSH après bootstrap, et options garder l’écran allumé, balle flottante et wake-lock ;\n4. Fichiers du conteneur : le sélecteur de fichiers système expose une vue fusionnée guest /root pour les projets, les partages et le guest home en lecture et écriture ;\n5. Réglages : sous-pages Général et Autorisations et maintien, avec résolution unifiée des pages système et retour aux détails de l’application.</string>
+    <string name="home_update_highlights_fixed">Corrections :\n1. Gecko ne fixe plus le port 3080 ; les deux moteurs s’adaptent entre 3080 et 3099, y compris le pont d’état, la compatibilité de page et les contrôles de santé ;\n2. Les contrôles utilisent le jeton de lancement ; les autres services qui renvoient 401/403 sur le port ne sont plus considérés comme DSH prêt ;\n3. L’espace fixe au-dessus du clavier dans System WebView est supprimé et la page atteint le haut du clavier ;\n4. Clavier Gecko : GeckoView est redimensionné selon l’IME inset et la page réduit AppFrame selon visualViewport pour que les barres latérales et le compositeur suivent ;\n5. La place de marché identifie les extensions installées uniquement par nom npm, ce qui évite les faux résultats installé dus aux noms courts GitHub ;\n6. La course de destruction du wake-lock est fermée, aucun verrou ne reste après la destruction du service ;\n7. Le mode développeur restaure la marque root, le serveur ADB et les cibles de connexion après redémarrage, et ne supprime plus root CLI sans condition ;\n8. Un échec d’installation d’extension adaptateur ne fait que annuler l’installation et ne passe plus par la branche d’échec de désinstallation.</string>
+    <string name="home_update_highlights_improved">Améliorations :\n1. Les réglages utilisent des lignes d’entrée sur la page principale, avec le détail dans des sous-pages et la position de défilement restaurée au retour ;\n2. La page de fichiers et le fournisseur de fichiers du conteneur partagent le mappage de chemins SandboxFiles.</string>
     <string name="home_update_highlights_support">Ce projet est maintenu sur temps libre. S\'il vous est utile, pensez à lui donner une étoile.</string>
     <string name="home_update_highlights_star">Étoile sur GitHub</string>
     <string name="home_update_highlights_feedback">Envoyer un commentaire</string>
@@ -653,7 +653,7 @@
     <string name="settings_sandbox_start">Démarrer le bac à sable</string>
     <string name="settings_sandbox_stop">Arrêter le bac à sable</string>
     <string name="settings_section_about">À propos</string>
-    <string name="settings_section_general">Général</string>
+    <string name="settings_section_general">Paramètres généraux</string>
     <string name="settings_section_dsh">DSH</string>
     <string name="settings_section_permissions">Autorisations</string>
     <string name="settings_section_sandbox">Bac à sable (sandbox)</string>
@@ -996,4 +996,48 @@
     <string name="dsh_renderer_system_advice">Si le rapport réel de DSH indique des capacités manquantes, mettez à jour le fournisseur WebView par le canal pris en charge par votre appareil. Android et le fabricant contrôlent les fournisseurs disponibles ; modifier le UA ne met pas le moteur à jour.</string>
     <string name="dsh_renderer_preparing_attachment">Préparation de la pièce jointe</string>
     <string name="dsh_renderer_prepared_bytes">Préparé : %1$s Mio</string>
-</resources>
+
+    <!-- 权限与保活（keep-alive）分组：开关全部默认关闭 -->
+    <string name="settings_section_keep_alive">Autorisations et maintien actif</string>
+    <string name="settings_toggle_on">Activé</string>
+    <string name="settings_toggle_off">Désactivé</string>
+    <string name="settings_battery_opt_title">Exécution en arrière-plan (optimisation de la batterie)</string>
+    <string name="settings_battery_opt_allowed">Autorisé</string>
+    <string name="settings_battery_opt_not_allowed">Non autorisé</string>
+    <string name="settings_bg_hogs_title">Autoriser une forte consommation en arrière-plan</string>
+    <string name="settings_autostart_title">Autoriser le démarrage automatique</string>
+    <string name="settings_open_system">Ouvrir les paramètres</string>
+    <string name="settings_open_failed">Impossible d\'ouvrir les paramètres système</string>
+    <string name="settings_keep_screen_on">Garder l\'écran allumé quand l\'appli est au premier plan</string>
+    <string name="settings_keep_floating_ball">Boule flottante du bureau</string>
+    <string name="settings_keep_wakelock">Continuer le travail écran éteint</string>
+    <string name="keepalive_ball_status_running">DSH en cours d\'exécution</string>
+    <string name="keepalive_ball_status_stopped">DSH arrêté</string>
+    <string name="keepalive_ball_status_starting">Démarrage de DSH</string>
+    <string name="keepalive_ball_status_sandbox_only">Bac à sable actif · DSH arrêté</string>
+    <string name="keepalive_ball_status_error">Échec du démarrage</string>
+    <string name="keepalive_ball_conversation_none">Aucune conversation</string>
+    <string name="keepalive_ball_tab_chat">Conversation</string>
+    <string name="keepalive_ball_tab_preview">Écran virtuel</string>
+    <string name="keepalive_ball_pin">Épingler</string>
+    <string name="keepalive_ball_unpin">Fermer</string>
+    <string name="keepalive_ball_role_user">Vous</string>
+    <string name="keepalive_ball_role_dsh">DSH</string>
+    <string name="keepalive_ball_session_pick">Touchez pour actualiser les sessions</string>
+    <string name="keepalive_ball_session_empty">Aucune session</string>
+    <string name="keepalive_ball_session_running">en cours</string>
+    <string name="keepalive_ball_input_open">Saisir</string>
+    <string name="keepalive_ball_input_send">Envoyer</string>
+    <string name="keepalive_ball_input_hint">Écrire à DSH…</string>
+    <string name="keepalive_ball_send_failed">Échec de l\'envoi</string>
+    <string name="keepalive_ball_preview_empty">L\'écran virtuel n\'est pas actif</string>
+    <string name="keepalive_ball_preview_expand">Agrandir l\'écran virtuel</string>
+    <string name="keepalive_ball_preview_collapse">Réduire l\'écran virtuel</string>
+    <string name="settings_app_autostart">Démarrer le bac à sable et DSH à l\'ouverture ou au démarrage</string>
+
+    <!-- 会话信号（conversation signals）：通知渠道名与两项开关 -->
+    <string name="signal_channel_name">Alertes de conversation</string>
+    <string name="signal_done_title">Conversation terminée</string>
+    <string name="signal_notify_toggle">Notification de fin de conversation</string>
+    <string name="signal_vibrate_toggle">Vibrer à la fin</string>
+    </resources>

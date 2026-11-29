@@ -893,11 +893,16 @@ private fun AppError.userText(context: Context, language: String): String =
 /**
  * 目录里的一条是否已装。
  *
- * 目录身份是 npm 名（`displayName`），而已装清单读的是 profile manifest 里的
- * 包名——上游为此专门写过"同一个插件两边的名字不一样"的注释，所以两种都认。
+ * 目录的安装身份是 npm 名（[RegistryPlugin.installIdentity]），已装清单读取的是
+ * profile manifest 中的包名。**只**按 npm 名精确比对：GitHub 短名可能与另一个
+ * 已装包的 npm 名冲突，以它作为回退会把未安装条目误报为已安装。
+ * 身份为 null（没有 npm 名）时固定返回 false——无法确认时如实显示未安装，
+ * 避免同名冲突导致误判。
  */
-private fun isInstalled(plugin: RegistryPlugin, installed: List<InstalledPlugin>): Boolean =
-    installed.any { it.name == plugin.displayName || it.name == plugin.name }
+internal fun isInstalled(plugin: RegistryPlugin, installed: List<InstalledPlugin>): Boolean {
+    val identity = plugin.installIdentity() ?: return false
+    return installed.any { it.name == identity }
+}
 
 /**
  * 分类键 → 本地化标签。

@@ -32,7 +32,7 @@
        GitHub Pages 给静态资源设了 Cache-Control: max-age=600（10 分钟强缓存），
        查询串变化才会产生新 URL、强制浏览器重新取。否则用户可能拿到
        「新 HTML + 旧 JS/CSS」的组合。 -->
-  <link rel="stylesheet" href="./assets/css/style.css?v=1.5.5">
+  <link rel="stylesheet" href="./assets/css/style.css?v=1.5.6">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -54,7 +54,7 @@
         "applicationCategory": "MobileApplication",
         "applicationSubCategory": "Local and remote AI / LLM assistant",
         "operatingSystem": "Android (ARM64, Android 10+)",
-        "softwareVersion": "1.5.5",
+        "softwareVersion": "1.5.6",
         "inLanguage": ["en", "zh-CN"],
         "description": "Run DeepSeek Harness locally on Android and connect to DSH remotely over LAN or the web, with an AI browser assistant, phone tools, shared folders and a terminal. Guided Debian and Node.js setup, no root or Termux required. 中文：在安卓手机与平板上本地运行 DSH，也可通过扫码或配对链接远程连接 DSH；集成 AI 浏览器助手、手机助手、系统文件共享区与终端，无需 Root 或单独安装 Termux。",
         "featureList": [
@@ -67,6 +67,10 @@
           "Guided Debian and Node.js setup with bundled DSH and PRoot",
           "AI browser automation with element and area feedback",
           "Phone assistant with approval tiers, protected apps and live virtual-display preview",
+          "Desktop floating ball with DSH sessions, direct replies, completion notifications and virtual-display preview",
+          "Boot and app auto-start with keep-screen-on and screen-off keep-alive controls",
+          "Container file access through the Android system file picker",
+          "Two-level settings for General and Permissions & keep-alive",
           "System shared folders and external file sharing",
           "UI localized in English, Chinese, Arabic, Spanish, French and Russian"
         ],
@@ -189,20 +193,20 @@
               <h2 class="whats-new-title" id="whats-new-hero-title">
                 <span class="lang-en">What's new</span><span class="lang-zh">最新版本变化</span>
               </h2>
-              <span class="whats-new-badge" data-release-tag>v1.5.5</span>
+              <span class="whats-new-badge" data-release-tag>v1.5.6</span>
             </div>
             <ul class="whats-new-list" data-release-list>
               <li>
-                <span class="lang-en"><strong>Global tiers &amp; custom presets</strong> — switch all 40 regular phone capabilities between Default / Block all / Ask for all / Full access for all, or save a custom preset.</span>
-                <span class="lang-zh"><strong>全局档位与自定义预设</strong> — 40 项普通能力可在默认配置 / 全部禁止 / 全部询问审批 / 全部完全访问之间一键切换，也可保存常用预设。</span>
+                <span class="lang-en"><strong>Floating panel &amp; DSH API</strong> — open the desktop floating ball to view sessions, streamed replies and send messages; completion notifications and vibration include a 600-character preview and are deduplicated per session.</span>
+                <span class="lang-zh"><strong>悬浮球面板与 DSH 本机 API</strong> — 桌面悬浮球可展开会话列表、流式回复并直接发送消息；对话结束通知与任务完成震动包含 600 字预览，并按会话去重。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Protected apps &amp; Full Shizuku</strong> — protect apps from launch, read and control by the assistant; an independent switch allows commands outside the built-in capability table.</span>
-                <span class="lang-zh"><strong>受保护应用与完全 Shizuku</strong> — 名单内应用不能被助手启动、读取或操作；独立开关可执行能力表之外的任意 shell 命令。</span>
+                <span class="lang-en"><strong>Two-level settings &amp; keep-alive</strong> — General and Permissions &amp; keep-alive pages; boot receiver, app auto-start, keep-screen-on and screen-off running controls.</span>
+                <span class="lang-zh"><strong>设置页二级结构与保活</strong> — 通用设置、权限与保活二级页；新增开机接收器、应用自启、前台亮屏与熄屏继续运行。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Live virtual-display preview</strong> — preview and control the virtual display from the DSH right sidebar; release closes only apps on that display and leaves the main display on DSHBox.</span>
-                <span class="lang-zh"><strong>虚拟屏实时预览</strong> — 在 DSH 右侧栏预览并操作虚拟屏；释放只关闭屏上应用，主屏保持 DSHBox。</span>
+                <span class="lang-en"><strong>Container file access</strong> — the system file picker exposes a merged guest /root view for projects, shared folders and guest home with read/write access.</span>
+                <span class="lang-zh"><strong>容器文件入口</strong> — 系统文件选择器新增 guest /root 合并视图，可浏览和读写 projects、共享区与 guest home。</span>
               </li>
             </ul>
             <a class="whats-new-more" data-release-link
@@ -237,12 +241,12 @@
     <section class="stats" aria-label="Current release facts">
       <div class="container">
         <dl class="stats-strip reveal">
-          <div class="stat" style="--i:0"><dt><span class="lang-en">Version</span><span class="lang-zh">版本</span></dt><dd data-fact="version">v1.5.5</dd></div>
+          <div class="stat" style="--i:0"><dt><span class="lang-en">Version</span><span class="lang-zh">版本</span></dt><dd data-fact="version">v1.5.6</dd></div>
           <div class="stat" style="--i:1">
             <dt><span class="lang-en">APK size</span><span class="lang-zh">APK 大小</span></dt>
             <dd class="stat-apk-sizes">
-              <span><span class="stat-label lang-en">System</span><span class="stat-label lang-zh">系统</span><b data-fact="apkSizeSystem">155.0 MB</b></span>
-              <span><span class="stat-label">Gecko</span><b data-fact="apkSizeGecko">244.0 MB</b></span>
+              <span><span class="stat-label lang-en">System</span><span class="stat-label lang-zh">系统</span><b data-fact="apkSizeSystem">155.4 MB</b></span>
+              <span><span class="stat-label">Gecko</span><b data-fact="apkSizeGecko">244.4 MB</b></span>
             </dd>
           </div>
           <div class="stat" style="--i:2"><dt><span class="lang-en">Runtime setup</span><span class="lang-zh">环境准备</span></dt><dd><span class="lang-en">Guided setup</span><span class="lang-zh">分步安装</span></dd></div>
@@ -308,19 +312,19 @@
             </div>
             <h3><span class="lang-en">File Manager &amp; Terminal</span><span class="lang-zh">文件管理与终端</span></h3>
             <p>
-              <span class="lang-en">Browse your workspace and sandbox, view and edit files, and run command-line tools from the built-in persistent terminal.</span>
-              <span class="lang-zh">浏览工作区与沙箱，查看和编辑文件，通过内置持久终端运行命令行工具。</span>
+              <span class="lang-en">Manage files across three areas — workspace, shared area and sandbox — with file viewing and editing. The shared area can mount system shared directories, and the sandbox root is exposed to the system as container files. A persistent, interactive, high-performance terminal runs command-line tools.</span>
+              <span class="lang-zh">设工作区、共享区、沙箱三部分管理文件，可查看和编辑文件，其中共享区可挂载系统共享目录，沙箱 root/根下设置为系统容器文件。内置持久、可交互、高渲染的终端，可运行各类命令行工具。</span>
             </p>
           </article>
 
           <article class="feature-card reveal" style="--i:4">
             <div class="feature-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24"><path d="M3 7V6a2 2 0 012-2h4l2 3h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7zM7 12h9l-2-2M17 16H8l2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10h8M8 13h5M8 16h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             </div>
-            <h3><span class="lang-en">System Shared Folders</span><span class="lang-zh">系统文件共享区</span></h3>
+            <h3><span class="lang-en">Floating Ball &amp; Notifications</span><span class="lang-zh">悬浮球与通知</span></h3>
             <p>
-              <span class="lang-en">Mount system folders to share local files with the sandbox. Receive and send files across apps; unmounting leaves the originals intact.</span>
-              <span class="lang-zh">挂载系统目录，在手机应用与沙箱间共用本地文件；接收和分享外部文件，取消挂载不删除原文件。</span>
+              <span class="lang-en">Open a desktop floating ball to view DSH sessions, streamed replies, send messages and preview the virtual display; completion alerts and vibration keep you informed without switching apps.</span>
+              <span class="lang-zh">桌面悬浮球可展开 DSH 会话、流式回复、直接发送消息并预览虚拟屏；对话结束通知与任务完成震动让你无需切换应用也能掌握进度。</span>
             </p>
           </article>
 
@@ -508,7 +512,7 @@
           <div class="req-card reveal" style="--i:1">
             <h3><span class="lang-en">Storage &amp; Network</span><span class="lang-zh">存储与网络</span></h3>
             <ul>
-              <li><span class="lang-en"><span data-fact="apkSizeSystem">155.0 MB</span> for the System WebView version, <span data-fact="apkSizeGecko">244.0 MB</span> for the Embedded Gecko version</span><span class="lang-zh">系统 WebView 版约 <span data-fact="apkSizeSystem">155.0 MB</span>，内置 Gecko 版约 <span data-fact="apkSizeGecko">244.0 MB</span></span></li>
+              <li><span class="lang-en"><span data-fact="apkSizeSystem">155.4 MB</span> for the System WebView version, <span data-fact="apkSizeGecko">244.4 MB</span> for the Embedded Gecko version</span><span class="lang-zh">系统 WebView 版约 <span data-fact="apkSizeSystem">155.4 MB</span>，内置 Gecko 版约 <span data-fact="apkSizeGecko">244.4 MB</span></span></li>
               <li><span class="lang-en">Allow extra storage for Debian, Node.js and your workspace</span><span class="lang-zh">为 Debian、Node.js 与工作区预留充足存储</span></li>
               <li><span class="lang-en">Online mirror setup or offline runtime import</span><span class="lang-zh">支持在线多镜像源安装或离线导入运行环境</span></li>
             </ul>
@@ -552,7 +556,7 @@
                 <span class="lang-zh">使用手机自带的 WebView 内核渲染。体积更小，需要系统 WebView 版本较新。</span>
               </p>
               <ul class="download-option-meta">
-                <li><span data-fact="apkSizeSystem">118.7 MB</span> · ARM64</li>
+                <li><span data-fact="apkSizeSystem">155.4 MB</span> · ARM64</li>
               </ul>
               <div class="download-actions">
                 <a id="download-apk-system" class="button button-primary button-large" href="https://github.com/WSK-build/DSHBox/releases/latest">
@@ -576,7 +580,7 @@
                 <span class="lang-zh">内置完整 GeckoView 渲染内核，不依赖系统 WebView。体积较大。</span>
               </p>
               <ul class="download-option-meta">
-                <li><span data-fact="apkSizeGecko">244.0 MB</span> · ARM64</li>
+                <li><span data-fact="apkSizeGecko">244.4 MB</span> · ARM64</li>
               </ul>
               <div class="download-actions">
                 <a id="download-apk-gecko" class="button button-primary button-large" href="https://github.com/WSK-build/DSHBox/releases/latest">
@@ -606,29 +610,29 @@
                 <span class="lang-en">What's new in this version</span>
                 <span class="lang-zh">本次版本更新内容</span>
               </h2>
-              <span class="whats-new-badge" data-release-tag>v1.5.5</span>
-              <span class="whats-new-date" data-release-date>2026-11-16</span>
+              <span class="whats-new-badge" data-release-tag>v1.5.6</span>
+              <span class="whats-new-date" data-release-date>2026-11-30</span>
             </div>
             <ul class="whats-new-list" data-release-list>
               <li>
-                <span class="lang-en"><strong>Global tiers &amp; custom presets</strong> — switch all 40 regular phone capabilities between Default / Block all / Ask for all / Full access for all, or save a custom preset.</span>
-                <span class="lang-zh"><strong>全局档位与自定义预设</strong> — 40 项普通能力可在默认配置 / 全部禁止 / 全部询问审批 / 全部完全访问之间一键切换，也可保存常用预设。</span>
+                <span class="lang-en"><strong>Floating panel &amp; DSH API</strong> — open the desktop floating ball to view sessions, streamed replies and send messages; completion notifications and vibration include a 600-character preview and are deduplicated per session.</span>
+                <span class="lang-zh"><strong>悬浮球面板与 DSH 本机 API</strong> — 桌面悬浮球可展开会话列表、流式回复并直接发送消息；对话结束通知与任务完成震动包含 600 字预览，并按会话去重。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Protected apps</strong> — listed apps cannot be launched, read, or controlled by the assistant; the Full Shizuku / ADB / root channels are explicitly exempt.</span>
-                <span class="lang-zh"><strong>受保护应用</strong> — 名单内应用不能被助手启动、读取或操作；完全 Shizuku / ADB / root 通道明确豁免。</span>
+                <span class="lang-en"><strong>Floating controls &amp; virtual-display preview</strong> — drag, edge-snap, pin, top-drag and resize; chat and virtual-display tabs stay available; low-frequency JPEG preview can fill the panel and keeps the previous frame when no new frame is available.</span>
+                <span class="lang-zh"><strong>悬浮球操作与虚拟屏预览</strong> — 支持拖动、贴边、图钉、顶部拖动与缩放；对话和虚拟屏页签常驻；低频 JPEG 预览可填满面板，取不到新帧时保留上一帧。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Full Shizuku capability</strong> — an independent switch, off by default, allows commands outside the built-in capability table and shows the current execution identity.</span>
-                <span class="lang-zh"><strong>完全 Shizuku 能力</strong> — 独立开关，默认关闭；可执行能力表之外的任意 shell 命令，并显示当前执行身份。</span>
+                <span class="lang-en"><strong>Boot, auto-start &amp; keep-alive</strong> — boot receiver, app auto-start, keep-screen-on and screen-off running controls, with combined startup that waits for bootstrap before starting DSH.</span>
+                <span class="lang-zh"><strong>开机、自启与保活</strong> — 新增开机接收器、应用自启、前台亮屏与熄屏继续运行；组合启动等待 bootstrap 完成后再启动 DSH。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Device status &amp; media</strong> — read time, battery, screen, network, volume, brightness and device information; read images / video / audio in three categories, with microphone recording capped at 120 seconds per clip.</span>
-                <span class="lang-zh"><strong>设备状态与媒体</strong> — 可读取时间、电量、屏幕、网络、音量、亮度与设备信息；支持读取图片 / 视频 / 音频三类，麦克风录音单次上限 120 秒。</span>
+                <span class="lang-en"><strong>Container file access</strong> — the system file picker exposes a merged guest /root view for projects, shared folders and guest home with read/write access.</span>
+                <span class="lang-zh"><strong>容器文件入口</strong> — 系统文件选择器新增 guest /root 合并视图，可浏览和读写 projects、共享区与 guest home。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Live virtual-display preview</strong> — preview and control the virtual display from the DSH right sidebar; release closes only apps on that display and leaves the main display on DSHBox.</span>
-                <span class="lang-zh"><strong>虚拟屏实时预览</strong> — 在 DSH 右侧栏预览并操作虚拟屏；释放只关闭屏上应用，主屏保持 DSHBox。</span>
+                <span class="lang-en"><strong>Settings &amp; reliability fixes</strong> — General and Permissions &amp; keep-alive pages; fixes for Gecko port selection, keyboard/sidebar layout, install identity, wake-lock races and developer-mode recovery.</span>
+                <span class="lang-zh"><strong>设置页与可靠性修复</strong> — 通用设置、权限与保活二级页；修复 Gecko 端口选择、键盘与侧栏布局、安装身份、唤醒锁竞态与开发者模式恢复。</span>
               </li>
             </ul>
             <a class="whats-new-more" data-release-link
@@ -846,6 +850,6 @@
     </div>
   </footer>
 
-  <script src="./assets/js/main.js?v=1.5.5" defer></script>
+  <script src="./assets/js/main.js?v=1.5.6" defer></script>
 </body>
 </html>

@@ -397,9 +397,9 @@
     <string name="home_metrics_memory">Память</string>
     <string name="home_metrics_storage">Хранилище</string>
     <string name="home_update_highlights_title">Главное в обновлении (v%1$s)</string>
-    <string name="home_update_highlights_added">Новое:\n1. Глобальные уровни и сохранённые пользовательские конфигурации для помощника телефона: переключайте все 40 обычных возможностей сразу между «Конфигурация по умолчанию», «Запретить все», «Спрашивать для всех» и «Полный доступ для всех» или сохраняйте свою комбинацию для повторного использования; новая установка получает рекомендованные значения, а у существующих пользователей выбранные уровни не меняются;\n2. Список защищённых приложений: помощник не может запускать, читать или контролировать приложения из списка; приложения, добавленные во время ожидания подтверждения, применяются сразу (полный Shizuku, ADB и root-каналы не подпадают под этот список);\n3. Переключатель «Полные возможности Shizuku» (по умолчанию выключен): не зависит от подтверждений обычных возможностей, разрешает команды вне встроенного списка глаголов и показывает текущую идентичность выполнения и условия включения;\n4. Возможность «Состояние устройства»: за один вызов читает время, батарею, экран, сеть, громкость, яркость и сведения об устройстве — без Shizuku и без окна разрешений;\n5. Живой предпросмотр виртуального экрана в правой боковой панели DSH: нажатие, свайп, назад, Home, обновление, поворот, перенос на основной экран, возврат на виртуальный экран и освобождение. Освобождение закрывает только приложения на виртуальном экране и не переносит задачи на основной экран</string>
-    <string name="home_update_highlights_fixed">Исправление:\n1. Точки подтверждения больше не пропадают и не дублируются: одновременно показывается только одна; при уходе со страницы помощника сначала используется плавающая карточка, а если она недоступна — уведомление; «Разрешить для сессии» теперь покрывает все возможности с режимом «Запрос на каждый вызов»;\n2. Единое поведение уровней: возможности с «Полным доступом» больше не блокируются вторым слоем подтверждения; «Запрос на каждый вызов» по-прежнему спрашивает каждый раз, а «Заблокировано» сразу отклоняет;\n3. Режим «Приоритет фона» следует за целевой точкой назначения: если шаг нельзя выполнить в фоне, указывается причина деградации вместо молчаливого перехода на передний план; неизвестные результаты автоматически не повторяются;\n4. Shizuku теперь различает «не запущен», «не авторизован» и «пользовательская служба не подключена» и показывает следующий шаг для каждого случая вместо общего «служба выключена»;\n5. После отправки уведомления проверяется его видимость; если видимость подтвердить нельзя, результат возвращается как неизвестный, а не как «отправлено»;\n6. На больших экранах доверенные виртуальные экраны создаются с безопасным размером; если безопасный экран создать нельзя, приложение явно возвращается на передний план вместо повторяющихся ошибок</string>
-    <string name="home_update_highlights_improved">Улучшение:\n1. Чтение медиа расширено с изображений и видео до изображений, видео и аудио — по одному типу за вызов, с проверкой разрешений для каждого типа;\n2. Предел записи с микрофона увеличен с 30 до 120 секунд за раз, бюджет ожидания расширен соответственно</string>
+    <string name="home_update_highlights_added">Новое:\n1. Обнаружение локального API DSH и уведомления: плавающая панель поддерживает список сеансов, текущую расшифровку, потоковые ответы и отправку сообщений; новые или активные сеансы отслеживаются автоматически, а быстрые завершения также дают сигнал; уведомления и вибрация содержат предпросмотр до 600 символов и дедупликацию по сеансу;\n2. Плавающий шар и панель: перетаскивание, прилипание к краю, закрепление, перетаскивание сверху и изменение размера справа снизу; вкладки чата и виртуального экрана всегда видны, а нижняя строка клавиатуры поддерживает ввод; предпросмотр использует независимый низкочастотный JPEG-канал, раскрывается на всю панель и остаётся перетаскиваемым и масштабируемым;\n3. Автозапуск и поддержание работы: приёмник загрузки, автоматический запуск песочницы и DSH после bootstrap, а также переключатели постоянного экрана, плавающего шара и wake-lock;\n4. Файлы контейнера: системный выбор файлов показывает объединённое представление guest /root для projects, общих ресурсов и guest home с чтением и записью;\n5. Настройки: подстраницы «Общие» и «Разрешения и поддержание работы», единый разбор системных страниц и переход к сведениям о приложении.</string>
+    <string name="home_update_highlights_fixed">Исправлено:\n1. Gecko больше не фиксирует порт 3080; оба движка адаптируются в диапазоне 3080..3099, включая мост состояния, совместимость страницы и проверки здоровья;\n2. Проверки используют launch token, поэтому другие сервисы с 401/403 на порту больше не считаются готовым DSH;\n3. Фиксированный зазор над клавиатурой в System WebView удалён, страница доходит до верхнего края клавиатуры;\n4. Клавиатура Gecko: GeckoView уменьшается по IME inset, а страница сужает AppFrame по visualViewport, поэтому боковые панели и composer следуют за клавиатурой;\n5. Магазин плагинов определяет установленные пакеты только по npm-имени, что устраняет ложные результаты установлено из-за совпадения коротких имён GitHub;\n6. Гонка уничтожения wake-lock устранена, блокировка не остаётся после уничтожения сервиса;\n7. Режим разработчика восстанавливает маркер root, сервер ADB и цели подключения после перезапуска и больше не удаляет root CLI без условия;\n8. Ошибка установки адаптерного плагина теперь откатывает только установку и больше не попадает в ветку ошибки удаления.</string>
+    <string name="home_update_highlights_improved">Улучшения:\n1. Настройки используют строки входа на главной странице, подробности находятся на подстраницах, а позиция прокрутки восстанавливается при возврате;\n2. Страница файлов и поставщик файлов контейнера используют общее сопоставление путей SandboxFiles.</string>
     <string name="home_update_highlights_support">Проект поддерживается в свободное время. Если он вам полезен, поставьте звезду.</string>
     <string name="home_update_highlights_star">Звезда на GitHub</string>
     <string name="home_update_highlights_feedback">Отправить отзыв</string>
@@ -664,7 +664,7 @@
     <string name="settings_sandbox_start">Запустить песочницу</string>
     <string name="settings_sandbox_stop">Остановить песочницу</string>
     <string name="settings_section_about">О приложении</string>
-    <string name="settings_section_general">Общие</string>
+    <string name="settings_section_general">Общие настройки</string>
     <string name="settings_section_dsh">DSH</string>
     <string name="settings_section_permissions">Разрешения</string>
     <string name="settings_section_sandbox">Песочница</string>
@@ -1007,4 +1007,48 @@
     <string name="dsh_renderer_system_advice">Если фактический отчёт DSH показывает отсутствие возможностей, обновите поставщика WebView через поддерживаемый устройством канал. Доступных поставщиков определяют Android и производитель; изменение UA не обновляет движок.</string>
     <string name="dsh_renderer_preparing_attachment">Подготовка вложения</string>
     <string name="dsh_renderer_prepared_bytes">Подготовлено %1$s МиБ</string>
-</resources>
+
+    <!-- 权限与保活（keep-alive）分组：开关全部默认关闭 -->
+    <string name="settings_section_keep_alive">Разрешения и поддержка работы</string>
+    <string name="settings_toggle_on">Включено</string>
+    <string name="settings_toggle_off">Выключено</string>
+    <string name="settings_battery_opt_title">Работа в фоне (оптимизация батареи)</string>
+    <string name="settings_battery_opt_allowed">Разрешено</string>
+    <string name="settings_battery_opt_not_allowed">Не разрешено</string>
+    <string name="settings_bg_hogs_title">Разрешить высокий расход батареи в фоне</string>
+    <string name="settings_autostart_title">Разрешить автозапуск</string>
+    <string name="settings_open_system">Открыть настройки</string>
+    <string name="settings_open_failed">Не удалось открыть системные настройки</string>
+    <string name="settings_keep_screen_on">Не выключать экран, пока приложение на переднем плане</string>
+    <string name="settings_keep_floating_ball">Плавающий шар на рабочем столе</string>
+    <string name="settings_keep_wakelock">Продолжать работу при выключенном экране</string>
+    <string name="keepalive_ball_status_running">DSH работает</string>
+    <string name="keepalive_ball_status_stopped">DSH остановлен</string>
+    <string name="keepalive_ball_status_starting">Запуск DSH</string>
+    <string name="keepalive_ball_status_sandbox_only">Песочница работает · DSH остановлен</string>
+    <string name="keepalive_ball_status_error">Ошибка запуска</string>
+    <string name="keepalive_ball_conversation_none">Диалогов пока нет</string>
+    <string name="keepalive_ball_tab_chat">Диалог</string>
+    <string name="keepalive_ball_tab_preview">Виртуальный экран</string>
+    <string name="keepalive_ball_pin">Закрепить</string>
+    <string name="keepalive_ball_unpin">Закрыть</string>
+    <string name="keepalive_ball_role_user">Вы</string>
+    <string name="keepalive_ball_role_dsh">DSH</string>
+    <string name="keepalive_ball_session_pick">Нажмите, чтобы обновить сеансы</string>
+    <string name="keepalive_ball_session_empty">Сеансов нет</string>
+    <string name="keepalive_ball_session_running">выполняется</string>
+    <string name="keepalive_ball_input_open">Ввод</string>
+    <string name="keepalive_ball_input_send">Отправить</string>
+    <string name="keepalive_ball_input_hint">Написать DSH…</string>
+    <string name="keepalive_ball_send_failed">Не удалось отправить</string>
+    <string name="keepalive_ball_preview_empty">Виртуальный экран не запущен</string>
+    <string name="keepalive_ball_preview_expand">Развернуть виртуальный экран</string>
+    <string name="keepalive_ball_preview_collapse">Свернуть виртуальный экран</string>
+    <string name="settings_app_autostart">Запускать песочницу и DSH при открытии приложения или загрузке</string>
+
+    <!-- 会话信号（conversation signals）：通知渠道名与两项开关 -->
+    <string name="signal_channel_name">Оповещения диалога</string>
+    <string name="signal_done_title">Диалог завершён</string>
+    <string name="signal_notify_toggle">Уведомление о завершении</string>
+    <string name="signal_vibrate_toggle">Вибрация при завершении</string>
+    </resources>

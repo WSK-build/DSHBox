@@ -16,10 +16,11 @@ data class SandboxConfig(
      * 写入 webserver 覆盖层并把该端口作为本次请求值；false = 只请求 [dshPort]
      * （跳过探测与覆盖层，健康检查跟随 [dshPort]）。
      *
-     * 由 app 层按构造变体注入：systemWebView 变体启用（加载地址与健康检查全走
-     * 运行期地址）；gecko 变体关闭——其状态桥扩展 manifest/content script 与
-     * 构建期 page-compat 配置都固化 3080，端口一变即失效，该变体**固定 3080**
-     * 不自适应。
+     * 生产装配恒为 true，两个渲染变体均启用：gecko 状态桥按端口区间
+     * （[Constants.DSH_PROBE_PORT_COUNT] 宽度）信任本机 origin，原生侧按运行期
+     * 精确 origin 复核，端口在区间内挪动不断裂。该配置位保留为可测注入口与
+     * 升级回退开关：单测注入 false 复现跳过探测的启动路径；升级期间如需回退到
+     * 固定端口，可由装配侧置 false。
      */
     val dshPortAdaptationEnabled: Boolean = true,
     val healthPath: String = "/",

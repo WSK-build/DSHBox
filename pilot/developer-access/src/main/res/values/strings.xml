@@ -16,6 +16,7 @@
     <string name="dev_root_subtitle">Run commands as root (uid 0)</string>
     <string name="dev_root_subtitle_unrooted">This device is not rooted; this channel is unavailable.</string>
     <string name="dev_root_guidance_unrooted">No executable su found on this device. The root channel needs a rooted device (Magisk / KernelSU / APatch and similar) whose root manager does not hide su from this app (for example Magisk’s DenyList or Hide app). Without root or authorization the switch stays disabled and the executor never starts; the settings below can still be viewed and pre-set.</string>
+    <string name="dev_root_resume_pending">Root was enabled before the last restart and the executor is being restored automatically. If this note persists, su authorization was refused or unavailable; turn the switch off and on again to retry.</string>
 
     <!-- 连接方式 -->
     <string name="dev_section_transport">Connection</string>

@@ -13,6 +13,7 @@
     <string name="dev_root_subtitle">以 root 身份执行命令（uid 0）</string>
     <string name="dev_root_subtitle_unrooted">本机未 root，此通道不可用</string>
     <string name="dev_root_guidance_unrooted">本机未检测到可执行的 su。Root 通道需要设备已 root（Magisk / KernelSU / APatch 等），且 root 管理器没有对本应用隐藏 su（如 Magisk 的 DenyList / 隐藏应用）。未 root 或未授权时开关置灰、执行器不会启动；下方配置仍可查看与预设。</string>
+    <string name="dev_root_resume_pending">重启前 Root 已开启，正在后台自动恢复执行器。若此提示长时间不消失，说明 su 授权被拒或不可用，可将开关关闭后再打开重试。</string>
 
     <string name="dev_section_transport">连接方式</string>
     <string name="dev_transport_unix">Unix socket（仅本应用与沙箱）</string>

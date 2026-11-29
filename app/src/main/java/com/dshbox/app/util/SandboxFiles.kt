@@ -26,6 +26,10 @@ import java.util.Locale
  * [PathMapper] 把 rootfs 视图中的 `root/projects/...` 逻辑路径映射到 `user-data/...`
  * 物理路径，保证两视图始终看到同一份数据、操作实时同步，绝不固化。
  *
+ * 映射纪律**仅此一份**，双消费方：文件页（ui/files/FilesScreen）与容器文档提供器
+ * （documents/ContainerRoots，系统文件选择器入口按 guest `/root` 相对路径现建本类
+ * 复用 [resolvePhysical]），共享映射逻辑、不各持副本。
+ *
  * ## 视图约定
  *
  * - 沙盒模式：逻辑根 = rootfs（`runtime/runtime-current/base`，分层 L0），对应 guest `/`

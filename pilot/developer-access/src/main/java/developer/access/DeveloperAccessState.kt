@@ -15,6 +15,13 @@ data class DeveloperAccessUiState(
         port = developer.access.core.ElevationPaths.DEFAULT_ROOT_SERVER_PORT,
     ),
     val rootAccessCode: String = "",
+    /**
+     * Root 通道在等待重启后的自动恢复（开启标记在位、执行器尚未起来）。
+     *
+     * 此时 [rootEnabled] 如实为 false；该字段用于区分“恢复中”与“用户已关闭”，
+     * 面板据此显示说明，避免用户将恢复中误认为已关闭。
+     */
+    val rootResumePending: Boolean = false,
     /** 访问码因连续失败被拒绝：需重新生成才能恢复。 */
     val rootAuthLocked: Boolean = false,
     val suAvailable: Boolean = false,

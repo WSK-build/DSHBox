@@ -42,6 +42,19 @@ data class RegistryPlugin(
     /** 显示名：优先 npm 名，否则 owner/name。 */
     val displayName: String get() = npm ?: "$owner/$name"
 
+    /**
+     * 安装身份：与已装清单（profile manifest 包名）可比对的**唯一**标识。
+     *
+     * 规则：npm 名存在时它就是唯一安装身份；npm 为 null 时返回 null——该条目
+     * 没有可与 profile 包名比较的身份。GitHub 短名（`name`）只是仓库短名，允许
+     * 与**其他包**的 npm 名撞车（实测：装了 `dsh-reasoning-effort`，未装的
+     * `@ayanehana/dsh-reasoning-effort` 因短名冲突被显示为已安装），
+     * 所以绝不能拿它去比已装包名。误报"已安装"的危害大于漏报——漏报只是
+     * 「发现」页少一个勾、用户仍可点安装；误报会让用户确信已装而跳过安装——
+     * 匹配必须向保守侧收窄。
+     */
+    fun installIdentity(): String? = npm
+
     fun descriptionFor(language: String): String =
         description[language] ?: description["en"] ?: description.values.firstOrNull() ?: ""
 }

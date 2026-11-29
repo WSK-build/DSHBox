@@ -48,6 +48,15 @@ interface DeveloperAccessHost {
     /** Root 执行器是否在监听。 */
     fun isRootRunning(): Boolean
 
+    /**
+     * Root 通道是否在等待重启后的自动恢复（开启标记在位而执行器未运行）。
+     *
+     * 供刷新如实上报：此时 [isRootRunning] 为 false（开关显示关），但这不是用户关的——
+     * 没有这一字段，面板会把"恢复中"谎报成干净的"已关闭"。默认 false，
+     * 宿主未实现恢复流程时状态与从前完全一致。
+     */
+    fun isRootResumePending(): Boolean = false
+
     /** 按给定连接方式启动 Root 执行器。 */
     suspend fun startRoot(spec: ServerSpec): RootStartResult
 
@@ -230,6 +239,11 @@ class DeveloperAccessController(private val host: DeveloperAccessHost) {
                     )
                 }
                 val sandboxRunning = host.isSandboxRunning()
+                // Root 恢复标记与“执行器正在运行”互补：标记在位且尚未恢复时，开关如实显示关闭，
+                // 另由 rootResumePending 标记“恢复中”，避免误报“已关闭”。
+                val rootRunning = runCatching { host.isRootRunning() }.getOrDefault(false)
+                val rootResumePending =
+                    runCatching { host.isRootResumePending() }.getOrDefault(false) && !rootRunning
                 // TCP 档必须有码可展示/可扫；unix 档只读（不生成）。
                 val rootCode = if (rootSpec.transport != ServerTransport.UNIX_SOCKET) {
                     runCatching { host.ensureRootAuthCode() }.getOrDefault("")
@@ -259,7 +273,8 @@ class DeveloperAccessController(private val host: DeveloperAccessHost) {
                         adbPersistedSpec = adbSpec,
                         adbDraftPort = if (adbDirty) it.adbDraftPort else adbSpec.port,
                         adbDraftCustom = if (adbDirty) it.adbDraftCustom else adbSpec.customSpec.orEmpty(),
-                        rootEnabled = host.isRootRunning(),
+                        rootEnabled = rootRunning,
+                        rootResumePending = rootResumePending,
                         rootSpec = if (rootDirty) it.rootSpec else rootSpec,
                         rootPersistedSpec = rootSpec,
                         rootDraftPort = if (rootDirty) it.rootDraftPort else rootSpec.port,

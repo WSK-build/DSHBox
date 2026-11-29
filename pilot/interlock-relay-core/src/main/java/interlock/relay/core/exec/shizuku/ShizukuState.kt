@@ -299,6 +299,49 @@ object ShellProtocol {
     const val CODE_DISPLAY_RESIZE = IBinder.FIRST_CALL_TRANSACTION + 14
 
     /**
+     * 悬浮球面板的低频预览帧（独立取帧通道）：参数 (displayId, 等待上限毫秒 long)；
+     * 回 (状态码 int[ShellProtocol.PREVIEW_*], 说明 string[, JPEG bytes])。
+     *
+     * 与 [CODE_DISPLAY_CAPTURE] 的三条边界：
+     * - 帧源是 `LatestFrameHolder` 的**读不消费**那一帧，不等待新帧（屏静止也有画面），
+     *   服务端缩到最长边 ≤720 并按固定质量编码 JPEG —— 字节直接写在回包里（量级百 KB，
+     *   装得进 binder 缓冲），不落 fd、不落任何路径；
+     * - 服务端按 display 节流：两次成功取帧间隔小于 [PREVIEW_MIN_INTERVAL_MS] 的请求
+     *   回 [PREVIEW_THROTTLED]，调用方保留上一帧；
+     * - 只加不改：截图/录屏/实时流的事务形状、字节语义与此互不相干。
+     *
+     * 协议兼容：事务码只增不改。旧版本用户服务不认识这一条，走 `Binder.onTransact`
+     * 的默认分支回 false —— 宿主侧据此判「服务端不支持」，预览回 null；本模块从不复用
+     * 或重排既有事务码，旧客户端的既有事务形状不受影响。
+     */
+    const val CODE_DISPLAY_PREVIEW = IBinder.FIRST_CALL_TRANSACTION + 15
+
+    /** 预览回包状态码：拿到字节。 */
+    const val PREVIEW_OK = 0
+
+    /** 预览回包状态码：没有可信屏（或请求的 displayId 与本进程持有的不一致）。 */
+    const val PREVIEW_NO_DISPLAY = -1
+
+    /** 预览回包状态码：屏在，但此刻没有可给的一帧（刚建屏还没画出内容）。 */
+    const val PREVIEW_NO_FRAME = -2
+
+    /** 预览回包状态码：未到节流间隔。调用方保留上一帧，等够 [PREVIEW_MIN_INTERVAL_MS] 再来。 */
+    const val PREVIEW_THROTTLED = -3
+
+    /** 预览回包状态码：上一帧还在编码中（编码在单条后台线程上串行）。调用方保留上一帧。 */
+    const val PREVIEW_BUSY = -4
+
+    /** 预览回包状态码：缩放/压缩失败，或编码没有在等待上限内完成。 */
+    const val PREVIEW_ENCODE_FAILED = -5
+
+    /**
+     * 同一 display 两次成功取帧的最小间隔（服务端节流）：悬浮球面板按 250ms
+     * 固定节拍轮询预览，与客户端节拍同值；间隔内的重发直接回 [PREVIEW_THROTTLED]，
+     * 不给用户服务进程压上连续的整帧复制与 JPEG 编码。
+     */
+    const val PREVIEW_MIN_INTERVAL_MS = 250L
+
+    /**
      * Shizuku 通知用户服务「该退了」的事务码。
      *
      * 事务码不是本模块挑的号：上游称之为 `destroy`，aidl 里写死 16777114。

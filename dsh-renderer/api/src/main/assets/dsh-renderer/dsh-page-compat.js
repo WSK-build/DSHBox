@@ -2,7 +2,15 @@
  * APP-owned DSH page compatibility.
  *
  * This resource is installed by a renderer adapter in the page world at
- * document_start. It only acts on the exact configured top-level DSH origin.
+ * document_start. It only acts on the configured top-level DSH origin. Two
+ * configuration forms are accepted, consumed by whichever the installing
+ * adapter supplied:
+ *   - trustedOrigin: exact origin string (system WebView adapter injects
+ *     the runtime origin at document_start);
+ *   - trustedOriginRange: {scheme, host, minPort, maxPort} (the gecko
+ *     built-in extension cannot carry a runtime port, so its build-time
+ *     generated config names the whole host probe span and the actual page
+ *     origin is verified against it).
  */
 (function () {
   'use strict';
@@ -29,9 +37,35 @@
   var config = globalObject[configKey];
   try { delete globalObject[configKey]; } catch (_) {}
 
-  if (!config || typeof config.trustedOrigin !== 'string' ||
-      config.trustedOrigin === '') {
-    return;
+  if (!config) return;
+  var exactOrigin = null;
+  var originRange = null;
+  if (typeof config.trustedOrigin === 'string' && config.trustedOrigin !== '') {
+    exactOrigin = config.trustedOrigin;
+  } else if (config.trustedOriginRange && typeof config.trustedOriginRange === 'object') {
+    var range = config.trustedOriginRange;
+    if (typeof range.scheme === 'string' && range.scheme !== '' &&
+        typeof range.host === 'string' && range.host !== '' &&
+        typeof range.minPort === 'number' && Number.isFinite(range.minPort) &&
+        typeof range.maxPort === 'number' && Number.isFinite(range.maxPort) &&
+        range.minPort >= 1 && range.maxPort >= range.minPort && range.maxPort <= 65535) {
+      originRange = range;
+    }
+  }
+  if (!exactOrigin && !originRange) return;
+
+  function pageOriginTrusted(origin) {
+    if (exactOrigin) return origin === exactOrigin;
+    try {
+      var parsed = new URL(origin);
+      var defaultPort = parsed.protocol === 'https:' ? '443' : '80';
+      var port = Number(parsed.port || defaultPort);
+      return parsed.protocol === originRange.scheme + ':' &&
+          parsed.hostname === originRange.host &&
+          port >= originRange.minPort && port <= originRange.maxPort;
+    } catch (_) {
+      return false;
+    }
   }
 
   var isTopLevel = false;
@@ -40,7 +74,7 @@
 
   var currentOrigin = '';
   try { currentOrigin = window.location.origin; } catch (_) {}
-  if (currentOrigin !== config.trustedOrigin) return;
+  if (!pageOriginTrusted(currentOrigin)) return;
 
   var installKey = Symbol.for(INSTALL_KEY_TEXT);
   if (globalObject[installKey]) return;
@@ -55,15 +89,25 @@
 
   // The gate means "all installers completed", not merely "installation
   // started". A transient constructor/accessor failure leaves the document
-  // retryable on a later injected pass.
+  // retryable on a later injected pass. The republished form mirrors the
+  // consumed one so a later diagnostic reader sees the same trust rule.
   try {
     Object.defineProperty(globalObject, installKey, {
       configurable: false,
       enumerable: false,
       writable: false,
-      value: Object.freeze({
-        trustedOrigin: config.trustedOrigin
-      })
+      value: Object.freeze(
+        exactOrigin
+          ? { trustedOrigin: exactOrigin }
+          : {
+              trustedOriginRange: Object.freeze({
+                scheme: originRange.scheme,
+                host: originRange.host,
+                minPort: originRange.minPort,
+                maxPort: originRange.maxPort
+              })
+            }
+      )
     });
   } catch (_) {}
 

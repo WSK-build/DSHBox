@@ -128,6 +128,27 @@ class DefaultSandboxManager(
     /** 测试注入口：仅暴露端口读取（生产代码不触碰）。 */
     internal val healthCheckerTestable: HttpHealthChecker? get() = healthChecker as? HttpHealthChecker
 
+    /**
+     * 健康检查的"占用者甄别"token 取值口：本轮启动解析出的进程级
+     * launchToken（[ingestDshWebLaunchLine]）。换新检查器时随端口一并注入，
+     * 让探测能区分"自己的 DSH"与"端口上的陌生应答者"；token 尚未解析时
+     * 检查器自动退化为无 token 口径。
+     */
+    private val healthProbeTokenProvider: () -> String? = { _dshLaunchToken.value }
+
+    /**
+     * 按 [port] 重建健康检查器：始终注入 [healthProbeTokenProvider]（占用者识别
+     * 规则），不以「端口恰好未变」为由复用旧实例——在首个空闲端口场景下，检查器
+     * 同样必须区分「本应用的 DSH」与「端口上的其他服务」。每轮启动最多重建一两次，
+     * 无抖动风险；token 尚未解析时，检查器自动退化为无 token 规则。internal 仅用于
+     * JVM 单测固定接线。
+     */
+    internal fun dshHealthCheckerForPort(port: Int): HttpHealthChecker =
+        HttpHealthChecker(
+            Constants.DSH_DEFAULT_HOST, port,
+            tokenProvider = healthProbeTokenProvider,
+        )
+
     /** 端口探测区间上界日志用（3080..3099）。 */
     private val PROBE_PORT_RANGE_END = Constants.DSH_DEFAULT_PORT + DshPortProbe.PORT_COUNT - 1
 
@@ -349,9 +370,9 @@ class DefaultSandboxManager(
                 // （ERROR 由探测失败直接置）。
                 // 探测与真正绑定之间存在竞争，真正生效的端口以启动输出为准
                 // （ingestDshWebLaunchLine）。
-                // gecko 变体不启用端口自适应（其状态桥扩展与页面兼容配置在构建期
-                // 固化 3080，见 [config.dshPortAdaptationEnabled]）：固定请求 3080
-                // 跳过探测——3080 被占时照常由输出解析/健康检查暴露故障，不静默挪端口。
+                // 两个渲染变体均启用：gecko 状态桥已按端口区间
+                // （Constants.DSH_PROBE_PORT_COUNT 宽度）信任本机 origin，端口在
+                // 区间内挪动不再断裂；配置位保留作可测注入口，生产装配恒为 true。
                 val probedPort = if (config.dshPortAdaptationEnabled) {
                     DshPortProbe.probe()
                 } else {
@@ -385,10 +406,10 @@ class DefaultSandboxManager(
                             "startDsh: requestedPort=$probedPort (adaptation=${config.dshPortAdaptationEnabled})",
                         )
                         // 请求端口先按它重建健康检查器（避免拿旧端口探新进程）；
+                        // 无条件重建而非「端口未变则跳过」——第一空闲端口恰为
+                        // 3080 的常见场景下，检查器同样必须带 token 甄别占用者。
                         // 输出确证实际端口后再各自换新。
-                        if (config.dshPortAdaptationEnabled && healthCheckerTestable?.port != probedPort) {
-                            healthChecker = HttpHealthChecker(Constants.DSH_DEFAULT_HOST, probedPort)
-                        }
+                        healthChecker = dshHealthCheckerForPort(probedPort)
                         // 请求端口即为本次 launch 的下发值：环境变量兜底（旧版 DSH 只看
                         // env）与覆盖层双通道，输出解析仍是唯一真值。
                         nextDshLaunchPass = probedPort
@@ -1395,11 +1416,10 @@ class DefaultSandboxManager(
         // webserver-port 层与既有三层一样在 user-data 下（.dsh/dshbox/webserver-port/），
         // guest 侧 `/root/projects` 绑定的正是这一目录，路径一映射可达。
         //
-        // P2-1：gecko 变体（端口自适应关闭）**不消费**遗留层——同一 applicationId
-        // 从 systemWebView 切装 gecko 后，user-data 里残留的非 3080 覆盖层会把
-        // DSH 绑到非 3080 而 gecko 侧固化 3080。准入判定收口在伴生对象的
-        // [webserverOverlayConsumable]；关闭时不但不传，还清理宿主侧旧文件
-        // （清理失败不阻塞启动，overlay 已不传入即不会消费）。
+        // 覆盖层准入规则集中在伴生对象的 [webserverOverlayConsumable]：旧版本设备上
+        // 可能存在非 3080 的遗留覆盖层，自适应开启（生产装配恒开）时照常消费；
+        // 关闭分支为可测注入口与升级回退，仅由测试驱动——不但不传入，还清理
+        // 宿主侧旧文件（清理失败不阻塞启动，overlay 未传入即不会被消费）。
         val instance = activeDshInstance()
         val webserverFile = DshWebserverOverlay.hostFile(config.userDataDir, instance)
         val webserverPresent = webserverFile.isFile && webserverFile.length() > 0L
@@ -1707,10 +1727,9 @@ class DefaultSandboxManager(
             Log.i(TAG, "dsh web address confirmed from output: $baseUrl (requested=${nextDshLaunchPass ?: "n/a"})")
             _dshBaseUrl.value = baseUrl
         }
-        // 健康检查跟随实际端口换新——健康循环与手动 healthCheck 都读本引用。
-        if (healthCheckerTestable?.port != parsed.port) {
-            healthChecker = HttpHealthChecker(Constants.DSH_DEFAULT_HOST, parsed.port)
-        }
+        // 健康检查跟随实际端口换新（无条件重建，含 token 口径）——健康循环与
+        // 手动 healthCheck 都读本引用。
+        healthChecker = dshHealthCheckerForPort(parsed.port)
     }
 
     /** 空锁恢复由宿主原生助手持有内核写租约执行，不依据写者暂停时间。 */
@@ -1806,7 +1825,7 @@ class DefaultSandboxManager(
         // 起探。顺序同样"先杀后探"（上面先 stop + killAll 再到下面的 probe）：
         // 探测看不见自己上一轮的监听；探测 reuse 开（与 Node 同口径），
         // TIME_WAIT 残留不再误判占用，被怀疑的端口也不会被钉死。窗口沿剩余
-        // 区间裁剪、止于 3099 不回绕。自适应关闭（gecko）固定 3080。
+        // 区间裁剪、止于 3099 不回绕。自适应关闭（可测注入口）时固定 3080。
         // 全失败置 ERROR 并返回 false。
         val restartStartPort = advancePortCursorFromLastRequest()
         var launched = false
@@ -1836,9 +1855,9 @@ class DefaultSandboxManager(
                     }
                 }
                 nextDshLaunchPass = requestedPort
-                if (config.dshPortAdaptationEnabled && healthCheckerTestable?.port != requestedPort) {
-                    healthChecker = HttpHealthChecker(Constants.DSH_DEFAULT_HOST, requestedPort)
-                }
+                // 同 startDsh 口径：无条件重建（含 token 口径），端口未变时
+                // 检查器也要能甄别占用者。
+                healthChecker = dshHealthCheckerForPort(requestedPort)
                 Log.i(TAG, "dsh restart attempt=$attempt requestedPort=$requestedPort")
                 startDshProotProcess()
                 Log.i(TAG, "dsh proot restarted in place (port=$requestedPort)")
@@ -2012,10 +2031,11 @@ class DefaultSandboxManager(
         fun logSafe(message: String) = LogRedactor.redact(message)
 
         /**
-         * webserver-port 覆盖层是否可消费（P2-1 口径，纯函数便于单测）：
-         * 端口自适应启用且文件存在非空时**传入**（可消费）；自适应关闭时无论
-         * 文件是否存在一律**不传**——gecko 变体固化 3080，遗留的非 3080 层会
-         * 把 DSH 静默绑到别的端口。宿主侧文件清理由调用方另行处理。
+         * webserver-port 覆盖层是否可消费（纯函数便于单测）：端口自适应启用且
+         * 文件存在非空时**传入**（可消费）——旧版本设备上可能存在非 3080 的遗留
+         * 覆盖层，自适应开启时一并消费；自适应关闭为可测注入口与升级回退，
+         * false 分支仅由测试驱动，无论文件是否存在一律**不传**。宿主侧文件清理
+         * 由调用方另行处理。
          */
         @JvmStatic
         fun webserverOverlayConsumable(dshPortAdaptationEnabled: Boolean, overlayFileExists: Boolean): Boolean =

@@ -10,6 +10,21 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- 电池优化豁免引导（设置「权限与保活」二级页的引导按钮）：普通权限，
+         声明后才允许发起「请求忽略电池优化」的系统页面跳转；WAKE_LOCK 本身
+         经 pilot 模块清单合并生效，应用侧不重复声明。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- 任务/对话完成提示的震动：普通权限（安装即授）。开关默认关闭，
+         由随包信号插件的会话事件驱动。 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- 开机启动相关的系统权限声明：普通权限（安装即授），配合本清单里的
+         BootReceiver 静态注册，让本应用出现在各系统的「自启动 / 后台管理」
+         名单里——系统据此判断该应用是否可被开机或后台拉起。开机后的实际
+         行为仅由应用内「应用自启沙箱和 DSH」开关决定（见 BootReceiver）。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <!-- DSH Web 侧能力的运行时权限：语音输入需要录音，附件来源菜单的「拍照/录像」
          需要相机。两者都在使用时按需请求，未授予时只有对应功能不可用。
          注意：本应用一旦声明 CAMERA，系统会要求 ACTION_IMAGE_CAPTURE 调用方持有
@@ -56,6 +71,21 @@
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="*/*" />
         </intent>
+
+        <!-- 系统设置页候选包的可见性声明：Android 11+ 不声明就查不到这些包，
+             resolveActivityInfo 会一律返回 null，精确跳转全部退化成应用详情页。
+             这些包只用于把用户送到系统自己的开关前，不读取其中任何数据。 -->
+        <package android:name="com.vivo.abe" />
+        <package android:name="com.iqoo.powersaving" />
+        <package android:name="com.miui.powerkeeper" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oplus.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.iqoo.secure" />
+        <package android:name="com.miui.securitycenter" />
     </queries>
 
     <application
@@ -114,6 +144,18 @@
             </intent-filter>
         </activity>
 
+        <!-- 开机完成接收器：仅用于让应用出现在系统「自启动」名单，并在用户
+             开启「应用自启沙箱和 DSH」时开机拉起前台服务（与 DshApp 的应用
+             自启共用同一幂等状态机，见 BootReceiver）。开关关闭时收到广播
+             直接返回；exported=false，系统广播不受此限制。 -->
+        <receiver
+            android:name=".service.BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".service.SandboxService"
             android:exported="false"
@@ -137,8 +179,8 @@
              src/debug/AndroidManifest.xml——release 不再注册该接收器，
              消除 exported 外部触发面。 -->
 
-        <!-- 外部应用调用（VIEW/EDIT/SEND）的 content URI 支持，
-             四根精确 files-path 见 res/xml/file_paths.xml -->
+            <!-- 外部应用调用（VIEW/EDIT/SEND）的 content URI 支持，
+                 四根精确 files-path 见 res/xml/file_paths.xml -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="com.dshbox.app.fileprovider"
@@ -147,6 +189,30 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- 容器工作区的系统文件选择器入口（SAF/DocumentsProvider）：
+             对系统选择器与外部应用（MT 管理器等）可见必须 exported，intent-filter 的
+             DOCUMENTS_PROVIDER 动作是选择器发现根的注册面。暴露面为 guest /root 合并
+             视图的全部内容（三段：projects 段 = 活跃实例工作区 user-data、share 段 =
+             内建 DSHBox + 用户全部挂载、rootfs root/ 段 = guest home 其余文件，含 DSH
+             home 与主实例备份目录）——机主要经选择器看到并读写自己的全部容器数据。
+             无内容级门禁（维护者裁定）：保护模型为 MANAGE_DOCUMENTS 系统独占 +
+             用户在选择器里逐次授权。
+             android.permission.MANAGE_DOCUMENTS 是平台强制的系统级签名权限——
+             只有系统文件选择器（DocumentsUI）能持有，第三方应用无法直连本
+             provider，只能经选择器的临时 URI 授权访问；缺它时进程启动即抛
+             SecurityException（DocumentsProvider.attachInfo 强制校验）。
+             grantUriPermissions 允许单次授权把文档 URI 转交给第三方应用。 -->
+        <provider
+            android:name=".documents.ContainerDocumentsProvider"
+            android:authorities="com.dshbox.app.container-documents"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS"
+            android:grantUriPermissions="true">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
         </provider>
     </application>
 </manifest>

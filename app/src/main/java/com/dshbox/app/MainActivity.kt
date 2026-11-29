@@ -2,20 +2,27 @@ package com.dshbox.app
 
 import android.os.Bundle
 import android.content.Intent
+import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import com.dshbox.browser.api.BrowserContract
+import com.dshbox.app.keepalive.KeepAliveBallController
 import com.dshbox.app.service.SandboxService
 import com.dshbox.app.ui.MainScreen
 import com.dshbox.app.ui.files.InboundShareItem
 import com.dshbox.app.ui.files.parseInboundShare
+import com.dshbox.app.ui.theme.AppKeepAliveState
 import com.dshbox.app.ui.theme.AppLocaleState
 import com.dshbox.app.ui.theme.DshAppTheme
 import com.dshbox.app.util.viewer.ExternalOpener
+import kotlinx.coroutines.launch
 
 /** 已消费外部分享意图的保存标记键：配置变更/进程恢复重建本页时据此跳过重复解析。 */
 private const val STATE_INBOUND_CONSUMED = "inbound_share_consumed"
@@ -31,8 +38,24 @@ class MainActivity : AppCompatActivity() {
     /** 外部应用分享/打开进来的待导入清单；交给文件页消费后置空。 */
     private val inboundShareItems = mutableStateOf<List<InboundShareItem>?>(null)
 
+    /** FLAG_KEEP_SCREEN_ON 是否由本模块（保活开关）设置：仅清除本模块设置的标志。 */
+    private var keepScreenOnFlagApplied = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 悬浮圆球控制器的进程级装配（幂等）：MainActivity 只负责触发安装、不持有
+        // 引用——球的挂/摘由控制器自行观察开关与悬浮窗权限（keepalive 模块）。
+        KeepAliveBallController.install(applicationContext)
+        // 保活-前台亮屏的即时生效通道：拨动开关只写 AppKeepAliveState 状态，不走
+        // onResume——设置页 Composable 内拨开时靠这条采集协程当场 add/clear 标志。
+        // 仅在本页 RESUMED 期间设置；后台切换时由 onResume 按当前值补充设置。
+        lifecycleScope.launch {
+            snapshotFlow { AppKeepAliveState.keepScreenOn }.collect { on ->
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    applyKeepScreenOn(on)
+                }
+            }
+        }
         consumeBrowserRoute(intent)
         // 配置变更（如应用内切换语言）与进程恢复会带着同一个启动意图重建本页：
         // 系统侧的意图是独立副本，清本地字段挡不住它，故用已消费标记兜底，避免重复导入同一批。
@@ -106,6 +129,20 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // 保活-前台亮屏的补充校验：作用域为整个应用前台（单 Activity 全页签）。
+        // 设置期变更由 onCreate 安装的 snapshotFlow 即时处理；本方法按当前值
+        // 复核一次，覆盖「后台切换」与采集协程尚未执行的窗口。
+        if (AppKeepAliveState.keepScreenOn) {
+            applyKeepScreenOn(true)
+        }
+        // 幂等再触发一次装配评估（install 对已装配进程只是一次即时 sync）：
+        // 用户从系统授权页归来时开关仍开、权限已授予，onCreate 期安装的开关采集
+        // 协程感知不到权限变化，靠这次评估补挂球。
+        KeepAliveBallController.install(applicationContext)
+        // 悬浮窗权限引导（授权页归来的补拍；设置页拨开开关当场的那次由控制器
+        // 采集协程触发——拨动不经过 Activity 生命周期）：进程内布尔防抖——
+        // 整个进程生命期只发一次 ACTION_MANAGE_OVERLAY_PERMISSION。
+        KeepAliveBallController.requestOverlayPermissionIfNeeded(this)
         // 同步语言事实源（含 API 33+ 系统设置里直接改应用语言的情况），
         // 并在语言变化后刷新前台服务通知（通知不随 Activity 重建自动更新）。
         AppLocaleState.refresh(this)
@@ -118,6 +155,30 @@ class MainActivity : AppCompatActivity() {
         if (prefs.getString(AppLocaleState.KEY_LAST_NOTIFIED_TAG, null).orEmpty() != effectiveTag) {
             prefs.edit().putString(AppLocaleState.KEY_LAST_NOTIFIED_TAG, effectiveTag).apply()
             SandboxService.refreshNotification(this)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // 前台亮屏的摘除时机：一离开前台即清——但只清本模块设上的那份，防未来
+        // 其他来源的 KEEP_SCREEN_ON 被误清；回前台由 onResume 按开关现值重设。
+        if (keepScreenOnFlagApplied) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            keepScreenOnFlagApplied = false
+        }
+    }
+
+    /**
+     * 保活亮屏标志的唯一落点：置位即记录由本模块设置，清除前先核对同一记录——
+     * 开关关闭时任何路径不设标志。
+     */
+    private fun applyKeepScreenOn(on: Boolean) {
+        if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            keepScreenOnFlagApplied = true
+        } else if (keepScreenOnFlagApplied) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            keepScreenOnFlagApplied = false
         }
     }
 }

@@ -406,6 +406,21 @@ class RelayContainer(context: Context, config: RelayConfig = RelayConfig()) {
     )
 
     /**
+     * 悬浮球面板的虚拟屏预览帧（独立取帧通道，给宿主进程按需读取）：取当前手机操控
+     * 虚拟屏的最新一帧 JPEG（最长边 ≤720、服务端节流 ≥250ms 一帧）。与 [trustedStream]
+     * 的实时流互不占用——不起流会话、不碰 /stream 连接；与截图/录屏共用同一份
+     * 「读不消费」的帧源，互不干扰。
+     *
+     * 失败一律回 null、不抛（屏不在 / Shizuku 通路不可用 / 受保护应用 fail-closed /
+     * 未到节流间隔 / 编码失败），调用方保留上一帧或如实留白。回包字节只到本进程为止，
+     * 不落盘、不进日志。见 [ShizukuBackend.previewFrame]。
+     */
+    suspend fun previewFrame(timeoutMs: Long): ByteArray? = shizukuBackend.previewFrame(timeoutMs)
+
+    /** 当前是否具备预览条件（Shizuku 可用且虚拟屏在位）。 */
+    fun previewAvailable(): Boolean = shizukuBackend.previewAvailable()
+
+    /**
      * 实时流的**控制端点**：仅 loopback + 随机控制 token，start/stop/status
      * 与 D 的 /input；DSH 的 Node 半经 rendezvous 文件（通道 run/ 下）拿到端口与
      * token 后调用。端点随通道起停；绑定失败只降级（记 STREAM_CONTROL_UNAVAILABLE、
