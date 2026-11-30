@@ -8,6 +8,7 @@ import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.dshbox.app.BuildConfig
@@ -269,8 +270,27 @@ internal class DshWebContainer(
             renderer.onStart()
             rendererActive = true
         }
+        val decor = (context as? Activity)?.window?.decorView
+        // GeckoView 不会自动将键盘计入 layout viewport；使用系统派发的 IME inset
+        // 缩小 GeckoView 本体，使控件尺寸变化把键盘位移传递给引擎。System WebView
+        // 继续使用 applyKeyboardHeight 的可见区路径，两分支互不混用。
+        if (com.dshbox.app.dsh.DshRendererFactory.isGeckoVariant) {
+            ViewCompat.setOnApplyWindowInsetsListener(renderer.view) { _, insets ->
+                val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+                val container = height.takeIf { it > 0 } ?: decor?.height ?: 0
+                val target = if (ime > 0 && container > 0) {
+                    (container - ime).coerceAtLeast(0)
+                } else {
+                    LayoutParams.MATCH_PARENT
+                }
+                renderer.view.layoutParams?.let {
+                    if (it.height != target) { it.height = target; renderer.view.layoutParams = it }
+                }
+                insets
+            }
+        }
         layoutListener = ViewTreeObserver.OnGlobalLayoutListener { applyKeyboardHeight() }
-            .also { (context as? Activity)?.window?.decorView?.viewTreeObserver?.addOnGlobalLayoutListener(it) }
+            .also { decor?.viewTreeObserver?.addOnGlobalLayoutListener(it) }
     }
 
     /**
@@ -317,24 +337,28 @@ internal class DshWebContainer(
 
     private fun applyKeyboardHeight() {
         if (released) return
+        if (com.dshbox.app.dsh.DshRendererFactory.isGeckoVariant) return
         val decor = (context as? Activity)?.window?.decorView ?: return
         val visible = Rect()
         decor.getWindowVisibleDisplayFrame(visible)
+        val location = IntArray(2)
+        renderer.view.getLocationOnScreen(location)
         val keyboardHeight = if (decor.height - visible.bottom > decor.height / 4) {
-            val location = IntArray(2)
-            renderer.view.getLocationOnScreen(location)
             (visible.bottom - location[1]).coerceAtLeast(0)
         } else LayoutParams.MATCH_PARENT
-        // 键盘真实占据视口时收缩视图高度，避免内容被键盘遮挡；
-        // 阈值 1/4 屏高用于排除导航栏等小差值。
-        val height = when (keyboardHeight) {
+        // System WebView 的 layout viewport 会跟随 View 高度，目标直接贴键盘顶。
+        // 不再减固定 20px；容器已被 adjustResize 缩过时也只取不超过容器的高度。
+        val target = when (keyboardHeight) {
             LayoutParams.MATCH_PARENT -> LayoutParams.MATCH_PARENT
-            else -> (keyboardHeight - 20).coerceAtLeast(0)
+            else -> keyboardHeight.coerceAtMost(
+                this.height.takeIf { it > 0 } ?: keyboardHeight,
+            )
         }
         renderer.view.layoutParams?.let {
-            if (it.height != height) { it.height = height; renderer.view.layoutParams = it }
+            if (it.height != target) { it.height = target; renderer.view.layoutParams = it }
         }
     }
+
 }
 
 /** Captured request identity remains stable while Android activities run asynchronously. */

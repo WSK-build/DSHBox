@@ -360,6 +360,7 @@ internal fun createCaptureIntent(context: Context, video: Boolean): Triple<Inten
  * 已知动作：
  *  - `dshbox://open-settings-document` —— 用内置查看器打开 DSH 配置文件
  *    （见 [SETTINGS_DOCUMENT_RELATIVE_PATH]）。
+ *  - `dshbox://open-external?url=<encoded>` —— 把站外链接交给系统默认浏览器。
  */
 internal const val DSHBOX_SCHEME = "dshbox"
 internal const val DSHBOX_ACTION_SETTINGS_DOCUMENT = "open-settings-document"

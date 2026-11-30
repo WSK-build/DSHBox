@@ -3,7 +3,9 @@ package com.dshbox.app.sandbox
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.net.ServerSocket
 
 /**
@@ -111,5 +113,133 @@ class HttpHealthCheckerTest {
         withResponse("HTTP/1.1 404 Not Found") { checker ->
             assertTrue(checker.check().webUiReady)
         }
+    }
+
+    // ── 占用者甄别（token 探活口径）─────────────────────────────
+
+    /** 起一个只回固定状态码并记录首个请求行的单请求 HTTP 服务，跑完即关。 */
+    private suspend fun withResponseCapturingRequest(
+        statusLine: String,
+        block: suspend (HttpHealthChecker, List<String>) -> Unit,
+    ) {
+        val server = ServerSocket(0)
+        val requestLines = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val thread = Thread {
+            try {
+                while (true) {
+                    val socket = try {
+                        server.accept()
+                    } catch (_: Exception) {
+                        break
+                    }
+                    try {
+                        socket.use { s ->
+                            val reader = s.getInputStream().bufferedReader()
+                            var gotRequest = false
+                            while (true) {
+                                val line = reader.readLine() ?: break
+                                if (!gotRequest) requestLines.add(line)
+                                gotRequest = true
+                                if (line.isEmpty()) break
+                            }
+                            if (gotRequest) {
+                                s.getOutputStream().write(
+                                    "$statusLine\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(),
+                                )
+                            }
+                        }
+                    } catch (_: Exception) {
+                        // per-connection failure: keep serving
+                    }
+                }
+            } catch (_: Exception) {
+                // server closed
+            }
+        }
+        thread.isDaemon = true
+        thread.start()
+        try {
+            val checker = HttpHealthChecker(
+                port = server.localPort,
+                connectTimeoutMs = 1_000,
+                readTimeoutMs = 2_000,
+                tokenProvider = { "probe-token" },
+            )
+            block(checker, requestLines)
+        } finally {
+            server.close()
+            thread.join(2_000)
+        }
+    }
+
+    @Test
+    fun `带 token 探活请求落在 token 查询参数上`() = runBlocking {
+        withResponseCapturingRequest("HTTP/1.1 200 OK") { checker, requestLines ->
+            checker.check()
+            assertTrue(
+                "probe request line: $requestLines",
+                requestLines.any { it.contains("token=probe-token") },
+            )
+        }
+    }
+
+    @Test
+    fun `占用者对 token 探活回 401 判不健康（不是自己的 DSH）`() = runBlocking {
+        withResponseCapturingRequest("HTTP/1.1 401 Unauthorized") { checker, _ ->
+            assertFalse(checker.check().webUiReady)
+        }
+    }
+
+    @Test
+    fun `自己的 DSH 对 token 探活回 200 判存活`() = runBlocking {
+        withResponseCapturingRequest("HTTP/1.1 200 OK") { checker, _ ->
+            assertTrue(checker.check().webUiReady)
+        }
+    }
+
+    @Test
+    fun `token 探活回 302 判存活（网关或跳转中间层）`() = runBlocking {
+        withResponseCapturingRequest("HTTP/1.1 302 Found") { checker, _ ->
+            assertTrue(checker.check().webUiReady)
+        }
+    }
+
+    // ── 检查器重建接线（占用者甄别口径恒注入）──────────────────
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    /**
+     * 启动路径按端口重建检查器时恒注入 token 口径（含第一空闲端口恰为 3080
+     * 的常见场景）——端口未变不是跳过重建的理由，否则「占用者甄别」在端口
+     * 未挪动时不生效。
+     */
+    @Test
+    fun `dshHealthCheckerForPort 任意端口恒带 token 探活口径`() {
+        val manager = DefaultSandboxManager(SandboxConfig(appFilesDir = tmp.newFolder("app-files")))
+        assertTrue(manager.dshHealthCheckerForPort(3080).usesTokenProbe)
+        assertTrue(manager.dshHealthCheckerForPort(3099).usesTokenProbe)
+    }
+
+    // ── 响应分类纯函数（口径钉死）──────────────────────────────
+
+    @Test
+    fun `无 token 口径：任何 HTTP 响应都算存活，无响应不健康`() {
+        assertTrue(classifyWebUiProbe(httpCode = 200, tokenAvailable = false))
+        assertTrue(classifyWebUiProbe(httpCode = 401, tokenAvailable = false))
+        assertTrue(classifyWebUiProbe(httpCode = 404, tokenAvailable = false))
+        assertTrue(classifyWebUiProbe(httpCode = 500, tokenAvailable = false))
+        assertFalse(classifyWebUiProbe(httpCode = null, tokenAvailable = false))
+    }
+
+    @Test
+    fun `有 token 口径：401 到 403 判不是自己，其余响应算存活`() {
+        assertTrue(classifyWebUiProbe(httpCode = 200, tokenAvailable = true))
+        assertTrue(classifyWebUiProbe(httpCode = 302, tokenAvailable = true))
+        assertTrue(classifyWebUiProbe(httpCode = 404, tokenAvailable = true))
+        assertTrue(classifyWebUiProbe(httpCode = 500, tokenAvailable = true))
+        assertFalse(classifyWebUiProbe(httpCode = 401, tokenAvailable = true))
+        assertFalse(classifyWebUiProbe(httpCode = 403, tokenAvailable = true))
+        assertFalse(classifyWebUiProbe(httpCode = null, tokenAvailable = true))
     }
 }

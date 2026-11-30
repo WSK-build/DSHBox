@@ -13,16 +13,20 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.LocaleList
+import android.os.PowerManager
 import android.system.Os
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import android.widget.Toast
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.dshbox.app.DshApp
+import com.dshbox.app.signals.SignalNotifyService
 import com.dshbox.app.MainActivity
+import com.dshbox.app.keepalive.WakeLockPolicy
 import com.dshbox.app.util.BackgroundOps
 import com.dshbox.app.R
 import com.dshbox.app.common.AppResult
@@ -41,11 +45,15 @@ import com.dshbox.app.sandbox.DshUpdateOutcome
 import com.dshbox.app.common.AppError
 import com.dshbox.app.instance.InstanceOpState
 import com.dshbox.pluginmanager.core.BrowserAdapterAssemblyGate
+import com.dshbox.app.ui.theme.AppKeepAliveState
 import com.dshbox.app.ui.theme.AppLocaleState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -86,6 +94,16 @@ class SandboxService : Service() {
     /** 通知栏「启动」去重：快速双击只跑一次组合启动。 */
     private val startAllInProgress = java.util.concurrent.atomic.AtomicBoolean(false)
 
+    /**
+     * bootstrap 完成信号。
+     *
+     * [bootstrap] 后段会执行 `provisionBundledDsh` → `updateDsh` 的版本仲裁，其中包含
+     * 一次**主动停止 DSH**。若组合启动在仲裁前启动 DSH，随后会被仲裁停止
+     * （表现为“应用自启只启动沙箱”）。组合启动统一等待该信号后，再按先沙箱、后 DSH
+     * 的顺序启动。
+     */
+    private val bootstrapDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+
     @Volatile
     private var browserStageProvisioned = false
 
@@ -124,8 +142,32 @@ class SandboxService : Service() {
                 updateNotification()
             }
         }
+        // 会话信号消费：源是 DSH Remote follow，本服务只负责 READY 期间
+        // 启停消费协程；通知/震动的分发在 SignalNotifyService 内部。
+        serviceScope.launch {
+            sandboxManager.dshState.collect { state ->
+                when (state) {
+                    DshState.READY -> SignalNotifyService.start(
+                        applicationContext,
+                        (application as DshApp).container.conversationStore,
+                    )
+                    else -> SignalNotifyService.stop()
+                }
+            }
+        }
+        // 保活-熄屏继续运行：唤醒锁随「DSH READY × 用户开关」双条件随动（见
+        // observeWakeLockKeepAlive——既有 dshState 收集器只服务通知刷新、不观察
+        // 保活开关，故独立成条小 collect）。
+        serviceScope.launch { observeWakeLockKeepAlive() }
         serviceScope.launch { alignPluginsOnDshReady() }
-        serviceScope.launch { bootstrap() }
+        serviceScope.launch {
+            try {
+                bootstrap()
+            } finally {
+                // 失败也要放行：组合启动自己会按状态决定能不能起，不必空等。
+                bootstrapDone.complete(Unit)
+            }
+        }
     }
 
     /**
@@ -173,6 +215,91 @@ class SandboxService : Service() {
                     Log.w(TAG, "dsh ready: plugin alignment failed: ${t.message}", t)
                 }
             }
+        }
+    }
+
+    // ---- 保活：熄屏继续运行（唤醒锁）----
+
+    /** DSH 运行期间持有的部分唤醒锁；非空即视为在持（[releaseWakeLockKeepAlive] 置 null 并释放）。 */
+    @Volatile
+    private var dshKeepAliveWakeLock: PowerManager.WakeLock? = null
+
+    /**
+     * 销毁已开始的标记：采集协程（serviceScope/IO 线程）与 onDestroy（主线程）对
+     * 锁变量的「判空再赋值」非原子——IO 判空通过后主线程恰好 release 完、
+     * serviceScope.cancel() 之后 IO 仍完成 acquire 并赋值，锁就会在销毁后永久
+     * 持有。onDestroy 起始置位；acquire 临界区内复核（见 [applyWakeLockKeepAlive]）。
+     */
+    @Volatile
+    private var keepAliveDestroyed = false
+
+    /** acquire/release 的临界区监视对象：Mutex 挂起不合适 onDestroy（主线程不可等）。 */
+    private val wakeLockMutex = Any()
+
+    /**
+     * 「熄屏继续运行」的唤醒锁随动：`wakeLockWhileDshRunning` 开且 `dshState == READY`
+     * 时 acquire PARTIAL_WAKE_LOCK；离开 READY、开关关闭（含 DSH READY 期间在设置页
+     * 翻开关——dshState 不动，只有这条通道能感知）或服务销毁时 release。
+     *
+     * 职责单一：只管锁的获取/释放，不掺通知刷新（那边有既有的 dshState 收集器）。
+     * 双条件里开关是 `mutableStateOf` 承载，用 `snapshotFlow` 采集（与设置页写入
+     * 即时联动）；combine 保证任一侧变化都立即重评。
+     *
+     * 权限说明：WAKE_LOCK 经 pilot 模块清单合并生效
+     * （`pilot/interlock-relay-core/src/main/AndroidManifest.xml:44`），app 清单不重复声明。
+     */
+    private suspend fun observeWakeLockKeepAlive() {
+        combine(
+            sandboxManager.dshState,
+            snapshotFlow { AppKeepAliveState.wakeLockWhileDshRunning },
+        ) { state, toggleOn ->
+            WakeLockPolicy.shouldHold(dshReady = state == DshState.READY, toggleOn = toggleOn)
+        }.collect { hold ->
+            applyWakeLockKeepAlive(hold)
+        }
+    }
+
+    private fun applyWakeLockKeepAlive(hold: Boolean) {
+        if (!hold) {
+            releaseWakeLockKeepAlive()
+            return
+        }
+        // destroyed 复核必须**在临界区内**：放在函数入口的话，「入口读到 false →
+        // onDestroy 完整跑完（置标志 + cancel + release）→ IO 进临界区」这一交错
+        // 仍会让锁在销毁后被 acquire。临界区内复核与 onDestroy 的置位/释放共用
+        // 同一监视对象，两者总有一个在后：要么 IO 先（onDestroy 兜住释放），要么
+        // onDestroy 先（destroyed 复核挡下 IO 的 acquire）。
+        synchronized(wakeLockMutex) {
+            if (keepAliveDestroyed) return
+            if (dshKeepAliveWakeLock != null) return
+            try {
+                val manager = getSystemService(Context.POWER_SERVICE) as PowerManager
+                dshKeepAliveWakeLock = manager
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WakeLockPolicy.WAKE_LOCK_TAG)
+                    .apply {
+                        // 非引用计数（同 RelayService 的口径）：一次 acquire 对应一次
+                        // release，叠层会让一次漏放的 release 把锁永久留在进程上。
+                        setReferenceCounted(false)
+                        // 刻意不设超时：DSH READY 期间持续持锁，释放由离开 READY /
+                        // 翻开关 / 服务销毁三条路径负责。
+                        acquire()
+                    }
+                Log.i(TAG, "keepalive: dsh partial wake lock acquired")
+            } catch (e: SecurityException) {
+                // 正常情况下不应发生（WAKE_LOCK 经 pilot 模块清单合并生效）；
+                // 异常时按未持有处理，避免进程崩溃。
+                dshKeepAliveWakeLock = null
+                Log.w(TAG, "keepalive: wake lock acquire denied: ${e.message}")
+            }
+        }
+    }
+
+    private fun releaseWakeLockKeepAlive() {
+        synchronized(wakeLockMutex) {
+            val lock = dshKeepAliveWakeLock ?: return
+            dshKeepAliveWakeLock = null
+            runCatching { if (lock.isHeld) lock.release() }
+                .onFailure { Log.w(TAG, "keepalive: wake lock release failed: ${it.message}") }
         }
     }
 
@@ -389,9 +516,12 @@ class SandboxService : Service() {
             ACTION_STOP_SANDBOX -> serviceScope.launch { stopSandbox() }
             ACTION_RESTART_SANDBOX -> serviceScope.launch { restartSandbox() }
             ACTION_START_DSH -> serviceScope.launch { startDsh() }
-            // 通知栏「启动」：沙箱停止时先启动沙箱，再启动 DSH（组合动作只服务
-            // 通知入口，不改变其它调用方「DSH 需要沙箱先运行」的既有契约）。
-            ACTION_START_ALL -> serviceScope.launch { startSandboxAndDsh() }
+            // 通知栏「启动」/ 应用打开自启：沙箱停止时先启动沙箱，再启动 DSH（组合动作只服务
+            // 通知入口与自启入口，不改变其它调用方「DSH 需要沙箱先运行」的既有契约）。
+            ACTION_START_ALL -> {
+                val silent = intent?.getBooleanExtra(EXTRA_SILENT, false) ?: false
+                serviceScope.launch { startSandboxAndDsh(silent) }
+            }
             ACTION_RESTART_DSH -> serviceScope.launch { restartDsh() }
             ACTION_STOP_DSH -> serviceScope.launch { stopDsh() }
             ACTION_SWITCH_INSTANCE -> {
@@ -434,18 +564,28 @@ class SandboxService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     /**
-     * 通知栏「启动」：沙箱停止时先启动沙箱，再启动 DSH。
+     * 通知栏「启动」/ 应用打开自启：沙箱停止时先启动沙箱，再启动 DSH。
      *
      * 与 [startDsh] 的区别只在入口语义：其它调用方（首页等）仍保持「DSH 需要
      * 沙箱先运行」的既有契约，不在这里改动。启动/恢复中只等它自己收敛到
      * RUNNING，不在中途重复拉起 proot；未初始化时先等 bootstrap 的 initialize()
      * 落定，避免两边并发写沙箱状态。
+     *
+     * 入口先等 [bootstrapDone]：bootstrap 的版本仲裁含一次主动停 DSH，抢跑只会
+     * 把刚起来的 DSH 再停掉。
+     *
+     * @param silent 应用打开自启用的静默路径：不弹「正在启动」toast（启动过程对
+     * 用户无感，界面状态自己会走）。通知栏按钮仍带提示。
      */
-    private suspend fun startSandboxAndDsh() {
+    private suspend fun startSandboxAndDsh(silent: Boolean = false) {
         if (!startAllInProgress.compareAndSet(false, true)) return
         try {
             // 即时反馈放在去重之后：快速双击只提示一次、只执行一次。
-            showToast(localizedContext().getString(R.string.notify_starting_all))
+            if (!silent) showToast(localizedContext().getString(R.string.notify_starting_all))
+            if (withTimeoutOrNull(BOOTSTRAP_WAIT_MILLIS) { bootstrapDone.await() } == null) {
+                Log.w(TAG, "startSandboxAndDsh: bootstrap wait timed out")
+                return
+            }
             when (sandboxManager.sandboxState.value) {
                 SandboxState.RUNNING -> Unit
                 SandboxState.UNINITIALIZED, SandboxState.INITIALIZING -> {
@@ -496,7 +636,7 @@ class SandboxService : Service() {
                 else -> startSandbox()
             }
             if (sandboxManager.sandboxState.value == SandboxState.RUNNING) {
-                startDsh()
+                startDsh(silent)
             } else {
                 Log.w(TAG, "startSandboxAndDsh: sandbox not running after start attempt")
             }
@@ -506,11 +646,21 @@ class SandboxService : Service() {
     }
 
     override fun onDestroy() {
+        // 保活销毁竞态的收口顺序：先置 destroyed（挡住此后到达临界区的 acquire），
+        // 再 cancel serviceScope（停掉采集协程的后续发射），最后进临界区释放——
+        // 若 IO 线程的 applyWakeLockKeepAlive 正持有监视对象，本方法会等待其完成
+        // acquire 后随即释放；若尚未进入临界区，destroyed 复核会直接 return。
+        keepAliveDestroyed = true
         terminalManager.stopAll()
-        // 助手通道消费的是宿主私有目录里的信箱；不在这里停掉，下次启动会留下两个
+        // 助手通道消费宿主私有目录中的信箱；若不在服务销毁时停止，下次启动会留下两个
         // 服务端抢同一个收件箱。
         RelayRuntime.stop()
+        // 通知消费者的协程由本服务 READY 收集器启停；服务销毁时显式收口，
+        // 避免 START_STICKY 重建窗口里旧消费者继续发通知。
+        SignalNotifyService.stop()
+        // 保活唤醒锁不随锁屏回收：服务销毁即释放，避免锁越过本服务的生命期滞留。
         serviceScope.cancel()
+        releaseWakeLockKeepAlive()
         super.onDestroy()
     }
 
@@ -536,7 +686,8 @@ class SandboxService : Service() {
             // 两侧的 chmod（解只读 / 固化）只改模式、不删文件，在锁外无碍。
             pluginAssemblyMutex.withLock {
                 provisionMobileAdaptPlugin()
-                // 应急槽只暂存移动端适配包；pilot/browser-use 不进应急 home。
+                // 应急槽只暂存移动端适配包；pilot/browser-use 不进应急 home
+                // （应急槽最小化：应急场景只需要页面恢复可交互）。
                 if (instanceRegistry.active.value == DshInstance.MAIN) {
                     provisionMobilePilotPlugin()
                     provisionBrowserUsePlugin()
@@ -1617,11 +1768,15 @@ class SandboxService : Service() {
         }
     }
 
-    private suspend fun startDsh(): AppResult<com.dshbox.app.sandbox.DshRuntimeStatus> {
+    private suspend fun startDsh(
+        silent: Boolean = false,
+    ): AppResult<com.dshbox.app.sandbox.DshRuntimeStatus> {
         val result = sandboxManager.startDsh()
         if (result is AppResult.Failure) {
             Log.w(TAG, "startDsh: ${result.error.message}")
-            showToast(userMessageOf(result.error))
+            // 静默路径（应用打开自启 / 开机自启）不弹失败 toast：用户可能不在场，
+            // 失败原因已在状态与日志里，界面出现时能看到真实状态。
+            if (!silent) showToast(userMessageOf(result.error))
         }
         return result
     }
@@ -1823,8 +1978,14 @@ class SandboxService : Service() {
         const val EXTRA_BACKUP = "backup"
         const val EXTRA_BACKUP_NAME = "backup_name"
 
+        /** 应用打开自启的静默标记：true 时不弹「正在启动」提示。 */
+        const val EXTRA_SILENT = "silent"
+
         /** 通知栏「启动」等待沙箱从启动中收敛到 RUNNING 的上限。 */
         private const val SANDBOX_START_WAIT_MILLIS = 30_000L
+
+        /** 组合启动等待 bootstrap 落定的上限（含在线导入后的版本仲裁）。 */
+        private const val BOOTSTRAP_WAIT_MILLIS = 180_000L
         const val ACTION_REFRESH_NOTIFICATION = "com.dshbox.app.action.REFRESH_NOTIFICATION"
 
         /**

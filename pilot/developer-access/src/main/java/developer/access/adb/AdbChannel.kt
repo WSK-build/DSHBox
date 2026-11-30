@@ -136,6 +136,67 @@ class AdbChannel(
     }
 
     /**
+     * 把 adb server 拉活并尽力重发日志里记录过的连接目标。
+     *
+     * 供沙箱/APP 重启后的恢复入口调用：server 跑在 guest 进程树内，宿主进程与沙箱
+     * 任何一个重启它都不在了，而开关状态（wrapper 在位）不变——此前
+     * [ensureInstalledIfEnabled] 只补装文件、从不重启 server 也不重发 connect，
+     * 导致"重启必断"。本方法补上这一步：
+     *
+     * 1. 与 [enable] 的 sandboxRunning 分支**同一命令、同一 wrapper 口径**
+     *    （[AdbGateway.startServerCommand]）——server 已在跑时该命令是无害的 no-op，
+     *    故无需先探测存活，直接执行即可；
+     * 2. 重发 [developer.access.core.ConnectJournal] 里的连接目标：结果**只如实记录
+     *    日志**（成功 N 台、失败哪些），不假报成功。仅当输出命中**确定性死信号**
+     *    （见 [developer.access.core.ConnectJournal.shouldPrune]）才把目标从日志裁掉
+     *    ——classify 的 Unreachable 同时涵盖 timed out / protocol fault 这类暂时性
+     *    失败，不能按它一刀切；暂时性失败保留目标，下次恢复再试。
+     *
+     * @return server 拉起命令是否执行成功；重连失败不影响返回值（那是"尽力"的部分）。
+     */
+    suspend fun ensureServerLive(onLine: (String) -> Unit = {}): Boolean {
+        // wrapper 不在位 → 通道本来就是关的，无事可做（与 ensureInstalledIfEnabled 同口径）。
+        if (!dirs.adbWrapperFile().exists()) return true
+        // wrapper 在、真身不在 → 层被替换过；先补装再起 server，否则起的是空入口。
+        if (!ensureInstalledIfEnabled(onLine)) return false
+        if (!guest.run(AdbGateway.startServerCommand()) { onLine(it) }) return false
+        val targets = developer.access.core.ConnectJournal.read(dirs.adbConnectJournalFile())
+        if (targets.isEmpty()) return true
+        var reconnected = 0
+        for (target in targets) {
+            // 分类只依据输出文本：adb connect 对不可达/被拒的端口照样以非零退出，
+            // 但"退出码"说不出"端口轮换"与"网络不通"的区别，而输出文案可以。
+            val out = StringBuilder()
+            val ran = guest.run(AdbGateway.command(listOf("connect", target))) { line ->
+                out.append(line).append('\n')
+            }
+            val result = AdbOutput.classify(out.toString(), AdbOutput.Operation.CONNECT)
+            when {
+                ran && result is PairingResult.Success -> {
+                    reconnected++
+                    onLine("adb restore: reconnected $target")
+                }
+                // 仅**确定性死信号**才裁剪（逐字判文本，见 shouldPrune）：死目标
+                // （端口轮换后对端拒绝/路由不通）不会复活，留着只会让每次重启都对
+                // 死端口重试一遍。classify 的 Unreachable 不足以当判据——它把
+                // timed out / protocol fault 也归进来，那类目标过一会儿可能就通了。
+                result == PairingResult.Unreachable &&
+                    developer.access.core.ConnectJournal.shouldPrune(out.toString()) -> {
+                    developer.access.core.ConnectJournal.remove(dirs.adbConnectJournalFile(), target)
+                    onLine("adb restore: target unreachable, removed from journal: $target")
+                }
+                else -> {
+                    // 暂时性失败（超时、协议错、认证未完成、命令没跑起来）：不删目标，
+                    // 下次恢复再试——目标是否仍有效只有用户能判断。
+                    onLine("adb restore: failed to reconnect $target (kept in journal)")
+                }
+            }
+        }
+        onLine("adb restore: reconnected $reconnected/${targets.size} recorded target(s)")
+        return true
+    }
+
+    /**
      * 关闭通道：终止 server → 删除 guest 侧入口。
      *
      * 删除顺序无关紧要，但**必须先杀 server 再删文件**：先删文件会让新起的客户端
@@ -219,8 +280,21 @@ class AdbChannel(
             .ifEmpty { null }
     }.getOrNull()
 
-    private companion object {
-        const val STAGE_DIR_NAME = ".stage"
-        const val GUEST_STAGE_DIR = "${ElevationPaths.GUEST_ELEVATION_DIR}/.stage"
+    companion object {
+        // 暂存区常量与恢复判据位于同一伴生体；伴生体只能有一个，常量显式标记
+        // private 以保持封装。
+        private const val STAGE_DIR_NAME = ".stage"
+        private const val GUEST_STAGE_DIR = "${ElevationPaths.GUEST_ELEVATION_DIR}/.stage"
+
+        /**
+         * 判定是否需要恢复 adb server（纯函数，便于单测固定判据）。
+         *
+         * 两个前提同时成立：
+         * - **wrapper 在位**（通道开启）：通道关闭时不应启动 server；
+         * - **沙箱运行中**：server 运行于 guest，沙箱未启动时命令必然失败；恢复动作
+         *   应推迟到沙箱就绪后，由宿主调用方传入当前沙箱状态。
+         */
+        fun shouldRestoreServer(wrapperPresent: Boolean, sandboxRunning: Boolean): Boolean =
+            wrapperPresent && sandboxRunning
     }
 }

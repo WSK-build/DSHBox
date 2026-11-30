@@ -47,3 +47,5 @@ include(":dsh-renderer:system")
 include(":dsh-renderer:gecko")
 // 远程连接：手机端打开电脑端 DSH 远程插件的页面（扫码/手动输入配对 + 远程会话显示）。
 include(":remote-connection")
+// Agent API 接入层：DSH 等 Agent 的本机 API 连接器（/connect、/api、remote.mux）。
+include(":agent-api-connectors:dsh-api-connector")

@@ -375,9 +375,9 @@
     <string name="home_metrics_memory">Memory</string>
     <string name="home_metrics_storage">Storage</string>
     <string name="home_update_highlights_title">Update highlights (v%1$s)</string>
-    <string name="home_update_highlights_added">Added:\n1. Phone assistant global tiers and custom presets: switch all 40 regular capabilities at once between Default config, Block all, Ask for all, and Full access for all, or save a custom combination for reuse; fresh installs get recommended defaults while existing users keep their chosen tiers;\n2. Protected apps list: apps on the list cannot be launched, read, or controlled by the assistant; apps added while an approval is pending take effect immediately (the Full Shizuku, ADB, and root channels are not restricted by this list);\n3. Full Shizuku capability switch (off by default): independent of regular capability approvals, it allows commands outside the built-in verb list and shows the current execution identity and activation requirements;\n4. Device status capability: reads time, battery, screen, network, volume, brightness, and device information in one call, with no Shizuku and no permission dialog;\n5. Live virtual-display preview in the DSH right sidebar: tap, swipe, back, Home, refresh, rotate, move to the main display, move back to the virtual display, and release. Release only closes apps on the virtual display and does not move tasks to the main display</string>
-    <string name="home_update_highlights_fixed">Fixed:\n1. Approval entries no longer go missing or appear twice: only one entry is shown at a time; leaving the assistant page tries the overlay card first and falls back to a notification; “Allow for this session” now covers every capability set to Ask each call;\n2. Tier behavior is consistent: capabilities set to Full access are no longer blocked by a second approval layer; Ask each call still confirms every time and Blocked still rejects directly;\n3. Background-preferred mode follows the target landing surface: when a step cannot complete in the background, the degradation reason is reported instead of silently switching to the foreground; unknown outcomes are not replayed automatically;\n4. Shizuku now distinguishes not running, not authorized, and user service not connected, with the next step for each instead of a generic “service is off”;\n5. After sending a notification, visibility is verified; if visibility cannot be confirmed, the result is reported as unknown instead of “sent”;\n6. Large screens create trusted displays with a safe size; when a safe display cannot be created, the app explicitly falls back to the foreground instead of repeatedly failing</string>
-    <string name="home_update_highlights_improved">Improved:\n1. Media reading now covers images, video, and audio (one type per call, with per-type permission checks), instead of only images and video;\n2. Microphone recording now allows up to 120 seconds per clip, up from 30 seconds, with the wait budget extended accordingly</string>
+    <string name="home_update_highlights_added">Added:\n1. DSH local API detection and notifications: the floating panel supports session list, current transcript, streamed replies and message sending; new or running sessions are followed automatically, and fast completions can still raise a completion signal; completion notifications and task vibration include a 600-character preview and per-session deduplication;\n2. Floating ball and panel: drag, edge snap, pin, top drag and bottom-right resize; chat and virtual-screen tabs stay visible and the bottom keyboard row supports inline input; virtual-screen preview uses an independent low-frequency JPEG channel, can expand to fill the panel and remains draggable and resizable;\n3. Boot, app auto-start and keep-alive: boot receiver, automatic sandbox and DSH startup after bootstrap, plus keep-screen-on, floating ball and wake-lock switches;\n4. Container files: the system file picker exposes a merged guest /root view for projects, shares and guest home with read and write access;\n5. Settings: General and Permissions and Keep-alive subpages, with unified system-page resolution and app-details fallback.</string>
+    <string name="home_update_highlights_fixed">Fixed:\n1. Gecko no longer pins port 3080; both renderers adapt across 3080..3099, including the status bridge, page compatibility and health checks;\n2. Health checks use the launch token, so other services returning 401/403 on the port are no longer treated as DSH ready;\n3. The fixed gap above the keyboard in System WebView is removed and the page reaches the keyboard top;\n4. Gecko keyboard: GeckoView is resized from the IME inset and the page narrows AppFrame from visualViewport so sidebars and composer follow;\n5. The plugin market matches installed packages by npm name only, fixing false installed results from GitHub short-name collisions;\n6. The wake-lock destroy race is closed so no lock survives service destruction;\n7. Developer mode restores the root marker, ADB server and connection targets after restart, and no longer removes the root CLI unconditionally;\n8. Adapter plugin install failures only roll back the install and no longer hit the uninstall-failure branch.</string>
+    <string name="home_update_highlights_improved">Improved:\n1. Settings now use entry rows on the home page, with detailed settings in subpages and scroll position restored on return;\n2. The file page and container file provider share the SandboxFiles path mapping.</string>
     <string name="home_update_highlights_support">This project is maintained in spare time. If it helps you, consider giving it a Star.</string>
     <string name="home_update_highlights_star">Star on GitHub</string>
     <string name="home_update_highlights_feedback">Send feedback</string>
@@ -642,7 +642,7 @@
     <string name="settings_sandbox_start">Start sandbox</string>
     <string name="settings_sandbox_stop">Stop sandbox</string>
     <string name="settings_section_about">About</string>
-    <string name="settings_section_general">General</string>
+    <string name="settings_section_general">General settings</string>
     <string name="settings_section_dsh">DSH</string>
     <string name="settings_section_permissions">Permissions</string>
     <string name="settings_section_sandbox">Sandbox</string>
@@ -987,4 +987,48 @@
     <string name="dsh_renderer_system_advice">If the actual DSH report shows missing capabilities, update the WebView provider through your device’s supported update channel. Android and the device vendor control provider selection; changing the reported UA does not upgrade the engine.</string>
     <string name="dsh_renderer_preparing_attachment">Preparing attachment</string>
     <string name="dsh_renderer_prepared_bytes">Prepared %1$s MiB</string>
-</resources>
+
+    <!-- 权限与保活（keep-alive）分组：开关全部默认关闭 -->
+    <string name="settings_section_keep_alive">Permissions &amp; keep-alive</string>
+    <string name="settings_toggle_on">On</string>
+    <string name="settings_toggle_off">Off</string>
+    <string name="settings_battery_opt_title">Background running (system battery optimization)</string>
+    <string name="settings_battery_opt_allowed">Allowed</string>
+    <string name="settings_battery_opt_not_allowed">Not allowed</string>
+    <string name="settings_bg_hogs_title">Allow high battery use in background</string>
+    <string name="settings_autostart_title">Allow auto-start</string>
+    <string name="settings_open_system">Open settings</string>
+    <string name="settings_open_failed">Cannot open system settings</string>
+    <string name="settings_keep_screen_on">Keep screen on while app is in foreground</string>
+    <string name="settings_keep_floating_ball">Desktop floating ball</string>
+    <string name="settings_keep_wakelock">Keep running with screen off</string>
+    <string name="keepalive_ball_status_running">DSH running</string>
+    <string name="keepalive_ball_status_stopped">DSH stopped</string>
+    <string name="keepalive_ball_status_starting">DSH starting</string>
+    <string name="keepalive_ball_status_sandbox_only">Sandbox running · DSH stopped</string>
+    <string name="keepalive_ball_status_error">Start failed</string>
+    <string name="keepalive_ball_conversation_none">No conversation yet</string>
+    <string name="keepalive_ball_tab_chat">Chat</string>
+    <string name="keepalive_ball_tab_preview">Virtual screen</string>
+    <string name="keepalive_ball_pin">Pin</string>
+    <string name="keepalive_ball_unpin">Close</string>
+    <string name="keepalive_ball_role_user">You</string>
+    <string name="keepalive_ball_role_dsh">DSH</string>
+    <string name="keepalive_ball_session_pick">Tap to refresh sessions</string>
+    <string name="keepalive_ball_session_empty">No sessions</string>
+    <string name="keepalive_ball_session_running">running</string>
+    <string name="keepalive_ball_input_open">Type</string>
+    <string name="keepalive_ball_input_send">Send</string>
+    <string name="keepalive_ball_input_hint">Message DSH…</string>
+    <string name="keepalive_ball_send_failed">Send failed</string>
+    <string name="keepalive_ball_preview_empty">Virtual screen not running</string>
+    <string name="keepalive_ball_preview_expand">Expand virtual screen</string>
+    <string name="keepalive_ball_preview_collapse">Collapse virtual screen</string>
+    <string name="settings_app_autostart">Start sandbox and DSH on app open or boot</string>
+
+    <!-- 会话信号（conversation signals）：通知渠道名与两项开关 -->
+    <string name="signal_channel_name">Conversation alerts</string>
+    <string name="signal_done_title">Conversation completed</string>
+    <string name="signal_notify_toggle">Conversation-end notification</string>
+    <string name="signal_vibrate_toggle">Vibrate on completion</string>
+    </resources>

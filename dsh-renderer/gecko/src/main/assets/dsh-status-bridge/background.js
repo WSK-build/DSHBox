@@ -1,16 +1,37 @@
 (function (root) {
   'use strict';
 
-  const TRUSTED_ORIGIN = 'http://127.0.0.1:3080';
-  const TRUSTED_MATCH = TRUSTED_ORIGIN + '/*';
+  /*
+   * Trust rule: the DSH webserver may be moved inside the probe span
+   * 3080..3099 by the host-side port adaptation, so the bridge must trust
+   * the whole span instead of a single port. The span width mirrors the
+   * shared host constant (DSH_PROBE_PORT_COUNT) and the enumerated match
+   * patterns in manifest.json; the native side still re-verifies the exact
+   * origin, so this widening only decides "observe or ignore".
+   */
+  const TRUSTED_HOST = '127.0.0.1';
+  const TRUSTED_PORT_MIN = 3080;
+  const TRUSTED_PORT_MAX = 3099;
   const NATIVE_APPLICATION = 'dshbox-status';
   const NAVIGATION_HEADER = 'x-dshbox-navigation';
   const MAX_PENDING_PER_TAB = 8;
   const MAX_PENDING_AGE_MS = 30000;
 
+  const TRUSTED_MATCHES = [];
+  for (let port = TRUSTED_PORT_MIN; port <= TRUSTED_PORT_MAX; port++) {
+    TRUSTED_MATCHES.push('http://' + TRUSTED_HOST + ':' + port + '/*');
+  }
+
+  function trustedPort(port) {
+    return port >= TRUSTED_PORT_MIN && port <= TRUSTED_PORT_MAX;
+  }
+
   function trustedUrl(url) {
     try {
-      return new URL(url).origin === TRUSTED_ORIGIN;
+      const parsed = new URL(url);
+      if (parsed.protocol !== 'http:') return false;
+      if (parsed.hostname !== TRUSTED_HOST) return false;
+      return trustedPort(Number(parsed.port || '80'));
     } catch {
       return false;
     }
@@ -228,7 +249,7 @@
     }
 
     const mainFrameFilter = {
-      urls: [TRUSTED_MATCH],
+      urls: TRUSTED_MATCHES,
       types: ['main_frame'],
     };
 
@@ -265,8 +286,11 @@
   }
 
   const api = {
-    TRUSTED_ORIGIN,
-    TRUSTED_MATCH,
+    TRUSTED_HOST,
+    TRUSTED_PORT_MIN,
+    TRUSTED_PORT_MAX,
+    TRUSTED_MATCHES,
+    trustedUrl,
     NATIVE_APPLICATION,
     createStatusBridge,
   };

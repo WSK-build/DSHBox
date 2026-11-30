@@ -74,17 +74,27 @@ abstract class GeneratePageCompatConfig : DefaultTask() {
             ?.groupValues
             ?.get(1)
             ?: error("DSH_DEFAULT_PORT not found in Constants.kt")
-        val trustedOrigin = "http://$host:$port"
+        val portCount = Regex("const\\s+val\\s+DSH_PROBE_PORT_COUNT\\s*=\\s*(\\d+)")
+            .find(source)
+            ?.groupValues
+            ?.get(1)?.toIntOrNull()
+            ?: error("DSH_PROBE_PORT_COUNT not found in Constants.kt")
+        require(portCount >= 1) { "DSH_PROBE_PORT_COUNT must be positive" }
+        val minPort = port.toInt()
+        val maxPort = minPort + portCount - 1
         val targetDirectory = outputDirectory.get().dir("dsh-status-bridge").asFile
         targetDirectory.mkdirs()
         targetDirectory.resolve("page-compat-config.js").writeText(
             """
             /*
-             * Generated from common Constants.DSH_DEFAULT_HOST/PORT.
-             * The shared page compatibility script verifies this exact origin.
-             * Known limitation: the DSH Enter key switch is not carried here —
-             * the page layer keeps its built-in "send" behaviour for gecko;
-             * revisit together with the DSH keybinding review.
+             * Generated from common Constants (DSH_DEFAULT_HOST/PORT and
+             * DSH_PROBE_PORT_COUNT). The gecko variant cannot carry the runtime
+             * port into a built-in extension, so the shared page compatibility
+             * script receives the whole probe span and verifies the actual
+             * page origin against it. Known limitation: the DSH Enter key
+             * switch is not carried here — the page layer keeps its built-in
+             * "send" behaviour for gecko; revisit together with the DSH
+             * keybinding review.
              */
             (function () {
               'use strict';
@@ -94,7 +104,12 @@ abstract class GeneratePageCompatConfig : DefaultTask() {
                 enumerable: false,
                 writable: false,
                 value: Object.freeze({
-                  trustedOrigin: "$trustedOrigin"
+                  trustedOriginRange: Object.freeze({
+                    scheme: "http",
+                    host: "$host",
+                    minPort: $minPort,
+                    maxPort: $maxPort
+                  })
                 })
               });
             }());
@@ -154,9 +169,30 @@ val testStatusBridgeJavaScript = tasks.register<Exec>("testStatusBridgeJavaScrip
     )
 }
 
+// 共享页面兼容脚本（api 模块资产）的可信 origin 闸门行为测试：精确形态
+// （system WebView 适配器运行期注入）与区间形态（本模块构建期生成配置）
+// 双契约固定。脚本本体不在本模块，但其区间形态的唯一消费方是 gecko 变体，
+// 测试与状态桥测试同通道执行。
+val testPageCompatJavaScript = tasks.register<Exec>("testPageCompatJavaScript") {
+    group = "verification"
+    description = "Run shared page-compat trust-rule Node behavior tests"
+    inputs.files(
+        rootProject.layout.projectDirectory.file(
+            "dsh-renderer/api/src/main/assets/dsh-renderer/dsh-page-compat.js"
+        ),
+        "src/test/js/dsh-page-compat.test.cjs",
+    )
+    workingDir(projectDir)
+    commandLine(
+        "node",
+        "src/test/js/dsh-page-compat.test.cjs",
+    )
+}
+
 tasks.matching { it.name == "testDebugUnitTest" || it.name == "testReleaseUnitTest" }
     .configureEach {
         dependsOn(testStatusBridgeJavaScript)
+        dependsOn(testPageCompatJavaScript)
     }
 
 gradle.projectsEvaluated {
@@ -164,5 +200,6 @@ gradle.projectsEvaluated {
         it.name == "testGeckoDebugUnitTest"
     }.configureEach {
         dependsOn(testStatusBridgeJavaScript)
+        dependsOn(testPageCompatJavaScript)
     }
 }

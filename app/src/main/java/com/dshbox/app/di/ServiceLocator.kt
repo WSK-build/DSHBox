@@ -5,7 +5,6 @@ import android.os.PowerManager
 import com.dshbox.app.R
 import com.dshbox.app.bridge.BridgeRouter
 import com.dshbox.app.bridge.api.BridgeApi
-import com.dshbox.app.dsh.DshRendererFactory
 import com.dshbox.app.runtime.RuntimeUpdateManager
 import com.dshbox.app.sandbox.DefaultSandboxManager
 import com.dshbox.app.sandbox.SandboxConfig
@@ -46,11 +45,13 @@ object ServiceLocator {
             extraPathEntriesProvider = {
                 developer.access.DeveloperAccessWiring.guestPathEntries()
             },
-            // 渲染器变体决定端口自适应：gecko 的状态桥扩展（manifest 的 match 规则、
-            // content/background 脚本的 TRUSTED_ORIGIN）与构建期 page-compat 配置都
-            // 固化本机 origin `http://127.0.0.1:3080`，端口一变即整链失效——该变体
-            // **固定 3080 不自适应**；systemWebView 变体按运行期地址走，启用。
-            dshPortAdaptationEnabled = !DshRendererFactory.isGeckoVariant,
+            // 本机 DSH 端口自适应对两个渲染变体始终启用：3080 被同机其他
+            // 应用占用时从默认端口起逐个试绑、取第一个空闲端口（3080..3099）。
+            // 旧实现因 gecko 状态桥扩展固化 3080 而对该变体关闭自适应；现桥的
+            // match 规则、background/content 脚本与构建期 page-compat 配置均已按
+            // 端口区间工作（区间宽度取自 Constants.DSH_PROBE_PORT_COUNT），原生侧
+            // 仍按运行期精确 origin 复核，两变体行为一致。
+            dshPortAdaptationEnabled = true,
             activeDshInstanceProvider = { instanceRegistry.active.value },
         )
         // 设备交互状态（唤醒且亮屏）交给健康循环：休眠期间 guest 会被整体冻结，
@@ -164,6 +165,12 @@ object ServiceLocator {
         val onlineRuntimeImportManager = com.dshbox.app.runtime.OnlineRuntimeImportManager(
             context, sandboxConfig, sandboxManager,
         )
-        return AppContainer(context, sandboxConfig, sandboxManager, bridgeRouter, dshTerminalManager, runtimeUpdateManager, onlineRuntimeImportManager, instanceRegistry)
+        val dshApiConnector = com.dshbox.agentapi.dsh.DshApiConnector()
+        val conversationStore = com.dshbox.app.remote.DshConversationStore(dshApiConnector)
+        return AppContainer(
+            context, sandboxConfig, sandboxManager, bridgeRouter, dshTerminalManager,
+            runtimeUpdateManager, onlineRuntimeImportManager, instanceRegistry,
+            dshApiConnector, conversationStore,
+        )
     }
 }

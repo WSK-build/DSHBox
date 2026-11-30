@@ -16,7 +16,23 @@ const manifest = JSON.parse(fs.readFileSync(
   'utf8',
 ));
 
-const origin = background.TRUSTED_ORIGIN;
+const {
+  TRUSTED_HOST,
+  TRUSTED_PORT_MIN,
+  TRUSTED_PORT_MAX,
+  TRUSTED_MATCHES,
+} = background;
+const origin = `http://${TRUSTED_HOST}:${TRUSTED_PORT_MIN}`;
+function spanOrigin(port) {
+  return `http://${TRUSTED_HOST}:${port}`;
+}
+function spanMatches() {
+  const matches = [];
+  for (let port = TRUSTED_PORT_MIN; port <= TRUSTED_PORT_MAX; port++) {
+    matches.push(`http://${TRUSTED_HOST}:${port}/*`);
+  }
+  return matches;
+}
 const configPath = process.argv[2] || path.join(
   __dirname,
   '../../build/generated/dshPageCompatConfigAssets/dsh-status-bridge/page-compat-config.js',
@@ -79,7 +95,7 @@ function documentSender(pathname, documentId = 'document-1', overrides = {}) {
   };
 }
 
-test('manifest and generated config use the exact DSH origin', () => {
+test('manifest and generated config cover the DSH probe span', () => {
   const requiredPermissions = [
     'geckoViewAddons',
     'nativeMessaging',
@@ -89,19 +105,35 @@ test('manifest and generated config use the exact DSH origin', () => {
   for (const permission of requiredPermissions) {
     assert.ok(manifest.permissions.includes(permission), permission);
   }
-  for (const permission of manifest.permissions) {
-    if (!permission.startsWith('http://')) continue;
-    assert.equal(permission, origin + '/*');
-  }
+  // match 规则按探测区间逐端口枚举，与宿主端口自适应同一宽度。
+  const span = spanMatches();
+  assert.deepEqual(
+    manifest.permissions.filter((entry) => entry.startsWith('http://')),
+    span,
+  );
   for (const script of manifest.content_scripts) {
-    assert.deepEqual(script.matches, [origin + '/*']);
+    assert.deepEqual(script.matches, span);
   }
 
+  // 构建期生成的 page-compat 配置以区间形态发布可信 origin。
   const generated = fs.readFileSync(configPath, 'utf8');
-  assert.match(
-    generated,
-    new RegExp(`trustedOrigin:\\s*"${origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`),
-  );
+  assert.match(generated, /trustedOriginRange:\s*Object\.freeze\(\{/);
+  assert.match(generated, new RegExp(`scheme:\\s*"http"`));
+  assert.match(generated, new RegExp(`host:\\s*"${TRUSTED_HOST.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+  assert.match(generated, new RegExp(`minPort:\\s*${TRUSTED_PORT_MIN}`));
+  assert.match(generated, new RegExp(`maxPort:\\s*${TRUSTED_PORT_MAX}`));
+});
+
+test('trust rule accepts the whole span and rejects everything else', () => {
+  for (let port = TRUSTED_PORT_MIN; port <= TRUSTED_PORT_MAX; port++) {
+    assert.ok(background.trustedUrl(spanOrigin(port) + '/page'), String(port));
+  }
+  assert.equal(background.trustedUrl(`http://${TRUSTED_HOST}:${TRUSTED_PORT_MIN - 1}/page`), false);
+  assert.equal(background.trustedUrl(`http://${TRUSTED_HOST}:${TRUSTED_PORT_MAX + 1}/page`), false);
+  assert.equal(background.trustedUrl(`http://localhost:${TRUSTED_PORT_MIN}/page`), false);
+  assert.equal(background.trustedUrl(`https://${TRUSTED_HOST}:${TRUSTED_PORT_MIN}/page`), false);
+  assert.equal(background.trustedUrl(`http://${TRUSTED_HOST}/page`), false);
+  assert.equal(background.trustedUrl('not a url'), false);
 });
 
 test('main-frame filter, nonce capture, header release, and document binding', () => {
@@ -110,7 +142,7 @@ test('main-frame filter, nonce capture, header release, and document binding', (
   bridge.install();
 
   assert.deepEqual(mock.listeners.beforeRequest.filter, {
-    urls: [origin + '/*'],
+    urls: spanMatches(),
     types: ['main_frame'],
   });
   bridge.onBeforeRequest(request('ignored', '/image.png', {
@@ -256,4 +288,56 @@ test('content script only forwards a top-level exact-origin document binding', a
     location: { origin },
   }), false);
   assert.equal(sendMessageCount, 1);
+});
+
+test('content bridge forwards mid-span origins and ignores out-of-span ones', async () => {
+  const accepted = [];
+  const browser = {
+    runtime: {
+      sendMessage: () => Promise.resolve({
+        kind: 'document-status',
+        requestId: 'request-1',
+        documentId: 'document-1',
+      }),
+      sendNativeMessage: (nativeApp) => {
+        accepted.push(nativeApp);
+        return Promise.resolve('ack');
+      },
+    },
+  };
+  const topWindow = {};
+  topWindow.top = topWindow;
+
+  assert.equal(await content.startContentBridge(browser, {
+    window: topWindow,
+    location: { origin: spanOrigin(TRUSTED_PORT_MIN + 1) },
+  }), true);
+  assert.equal(accepted.length, 1);
+
+  assert.equal(await content.startContentBridge(browser, {
+    window: topWindow,
+    location: { origin: spanOrigin(TRUSTED_PORT_MAX + 1) },
+  }), false);
+  assert.equal(await content.startContentBridge(browser, {
+    window: topWindow,
+    location: { origin: spanOrigin(TRUSTED_PORT_MIN - 1) },
+  }), false);
+  assert.equal(accepted.length, 1);
+});
+
+test('background pipeline observes mid-span requests and ignores out-of-span ones', () => {
+  const mock = mockBrowser();
+  const bridge = background.createStatusBridge(mock.browser);
+  bridge.install();
+
+  const midSpan = spanOrigin(TRUSTED_PORT_MIN + 2);
+  bridge.onBeforeRequest(request('span-request', '/page', {
+    url: midSpan + '/page',
+  }));
+  assert.equal(bridge.pendingRequestCount(7), 1);
+
+  bridge.onBeforeRequest(request('outside-request', '/page', {
+    url: spanOrigin(TRUSTED_PORT_MAX + 1) + '/page',
+  }));
+  assert.equal(bridge.pendingRequestCount(7), 1);
 });

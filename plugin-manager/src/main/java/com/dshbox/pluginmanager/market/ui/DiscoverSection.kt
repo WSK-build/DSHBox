@@ -816,20 +816,31 @@ private fun sortPlugins(
     return ordered + without
 }
 
-/** 兼容性查表：目录身份可能用 npm 名，也可能用 `owner/name`，两种都认。 */
+/**
+ * 兼容性查表：**只**查 `displayName` 键。
+ *
+ * 数据层的兼容清单以条目 `displayName` 建键（npm 名存在时它就是 npm 名，
+ * npm 为 null 时它是 `owner/name`），两种形态都落在数据层的键规则上。
+ * GitHub 短名（`name`）不参与查表：它可能与别的包的 npm 名冲突，以它作为回退
+ * 会把别的包的兼容结论错挂到这条上，而真实数据流也不以短名建键。
+ */
 internal fun compatibilityFor(
     plugin: RegistryPlugin,
     compatibility: Map<String, HostCompatibility>,
-): HostCompatibility? = compatibility[plugin.displayName] ?: compatibility[plugin.name]
+): HostCompatibility? = compatibility[plugin.displayName]
 
 /**
  * 目录条目是否已在已装清单里。
  *
- * 目录身份是 npm 名（`displayName`），已装清单读的是 profile manifest 里的包名，
- * 两者对同一插件可能不同名——所以两种都认。
+ * **只**按安装身份（[RegistryPlugin.installIdentity]，即 npm 名）与已装包名精确
+ * 比对：GitHub 短名可能与另一个已装包的 npm 名冲突，以它作为回退会把未安装条目
+ * 误报为已安装。身份为 null（没有 npm 名）时固定返回 false——“发现”页如实显示
+ * 未安装；误报已安装会让用户跳过安装，危害大于漏报。
  */
-internal fun isInstalledInRegistry(plugin: RegistryPlugin, installedNames: Set<String>): Boolean =
-    plugin.displayName in installedNames || plugin.name in installedNames
+internal fun isInstalledInRegistry(plugin: RegistryPlugin, installedNames: Set<String>): Boolean {
+    val identity = plugin.installIdentity() ?: return false
+    return identity in installedNames
+}
 
 /**
  * 安装目标。

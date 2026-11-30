@@ -136,6 +136,11 @@ fun DeveloperAccessPage(
                         .show()
                 },
             )
+            // 重启后开关标记在位而执行器尚未恢复：开关如实显示“关闭”，
+            // 该行表示“恢复中”，避免被误读为“开关被自动关闭”。
+            if (state.rootResumePending && !state.rootEnabled) {
+                DevNote(stringResource(R.string.dev_root_resume_pending))
+            }
             // 无论是否 root 都展示该分区的内容：未 root 时给出明确引导，
             // 而不是把整块藏起来变成一个不可解释的空面板。
             DevSectionDivider()

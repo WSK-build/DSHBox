@@ -652,8 +652,12 @@ function assertRepaired(harness, input) {
     'utf8'
   );
   const host = /DSH_DEFAULT_HOST\s*=\s*"([^"]+)"/.exec(constants)[1];
-  const port = /DSH_DEFAULT_PORT\s*=\s*(\d+)/.exec(constants)[1];
-  assert.deepEqual(pageScript.matches, [`http://${host}:${port}/*`]);
+  const port = Number(/DSH_DEFAULT_PORT\s*=\s*(\d+)/.exec(constants)[1]);
+  const portCount = Number(/DSH_PROBE_PORT_COUNT\s*=\s*(\d+)/.exec(constants)[1]);
+  assert.deepEqual(
+    pageScript.matches,
+    Array.from({ length: portCount }, (_, offset) => `http://${host}:${port + offset}/*`)
+  );
 
   const screen = fs.readFileSync(
     path.join(

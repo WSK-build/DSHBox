@@ -13,6 +13,7 @@
     <string name="dev_root_subtitle">Выполнение команд от root (uid 0)</string>
     <string name="dev_root_subtitle_unrooted">На этом устройстве нет root; канал недоступен.</string>
     <string name="dev_root_guidance_unrooted">Исполняемый su на устройстве не найден. Каналу Root нужно рутированное устройство (Magisk / KernelSU / APatch и подобные), в менеджере root которого su не скрыт от этого приложения (например, DenyList или «Скрыть приложение» в Magisk). Без root или без разрешения переключатель неактивен, исполнитель не запускается; настройки ниже доступны для просмотра и предустановки.</string>
+    <string name="dev_root_resume_pending">Root был включён до последнего перезапуска; исполнитель восстанавливается автоматически в фоне. Если это уведомление не исчезает, авторизация su отклонена или недоступна — выключите и снова включите переключатель, чтобы повторить попытку.</string>
 
     <string name="dev_section_transport">Подключение</string>
     <string name="dev_transport_unix">Unix-сокет (только это приложение и песочница)</string>

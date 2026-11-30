@@ -13,7 +13,7 @@ import org.junit.rules.TemporaryFolder
 /**
  * [OwnPluginProbe] 的三组不变量：**脚本结构**、**判定语义**、**结果到动作的映射**。
  *
- * 三组各挡一类真实缺陷：
+ * 各挡一类真实缺陷：
  *  - 结构：生产代码发往 guest 的是一段手工拼接的 shell 字符串，语义再对，
  *    拼错一个连接符就全盘失效，而编译器看不见、运行时不报错；
  *  - 语义：「两侧文件同时缺失」时纯哈希比对必然相等（空内容哈希固定），
@@ -35,10 +35,10 @@ class OwnPluginProbeTest {
     private val bundleId = "@local/mobile-pilot"
 
     /**
-     * 参与比对的文件**由调用方给出**，这里刻意用 mobile-pilot 空壳包的组成
-     * （只有 `lib/index.js`，**没有** `lib/client.js`）—— 清单若被写死成适配包那一份，
-     * 就会出现"清单里有、包里没有"的文件，探测永远判不出「已最新」，
-     * 于是每次启动都重装一遍。
+     * 参与比对的文件由调用方提供；本测试特意采用 mobile-pilot 最小包组成
+     * （仅 `lib/index.js`，**不含** `lib/client.js`）。若清单固定为适配包组成，
+     * 会出现“清单存在、包内不存在”的文件，导致探测永远无法判定「已最新」，
+     * 每次启动都会重装。
      */
     private val fingerprintFiles = listOf("lib/index.js", "package.json", "cordis.patch.yml")
 
@@ -66,9 +66,9 @@ class OwnPluginProbeTest {
     /**
      * 否决顺序：profile 不存在 → staged 缺失 → 已最新 → 需安装。
      *
-     * 顺序错了两处会走偏：把 staged 缺失排在 profile 之前，DSH 从没跑过时报的就是
-     * 「素材没就绪」，排查方向直接跑偏；把「已最新」排在「能不能装」之前，
-     * 会在装不成的情况下宣称已最新。
+     * 顺序错误会导致两类问题：staged 缺失早于 profile 时，DSH 从未运行会返回
+     * 「素材未就绪」，排查方向偏离；已最新早于可安装检查时，会在无法安装的情况下
+     * 宣称已最新。
      */
     @Test
     fun vetoOrderIsProfileThenStageThenUpToDateThenInstall() {
@@ -414,8 +414,8 @@ class OwnPluginProbeTest {
     /**
      * 清单为空也要能拼出可执行的脚本（`cat` 无参数 → 空内容 → 两侧相等）。
      *
-     * 空清单只可能在暂存目录不可读时出现，那时 `STAGE_MISSING` 会先兜住；
-     * 这里只保证拼接本身不产生语法上跑不通的脚本。
+     * 空清单只可能在暂存目录不可读时出现，该场景由 `STAGE_MISSING` 先拦截；
+     * 本测试仅保证拼接结果不产生语法错误。
      */
     @Test
     fun emptyFingerprintListStillYieldsARunnableScript() {
@@ -436,4 +436,5 @@ class OwnPluginProbeTest {
             OwnPluginProbe.MARKER_NEEDS_INSTALL,
         ).all { s.contains(it) })
     }
+
 }

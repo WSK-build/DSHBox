@@ -80,6 +80,26 @@ object ElevationPaths {
     const val FILE_ROOT_PORT = "port"
     const val FILE_ROOT_SECRET = "secret"
 
+    /**
+     * Root 通道的"用户已开启"标记（位于私有目录内）。
+     *
+     * Root 的 spec 与访问码早已落盘，唯独"开启"这个布尔此前只活在进程内存里——
+     * 进程一死执行器即失联，重启后面板显示关闭，用户以为开关被弹回。标记文件补上
+     * 这最后一块：**存在即开启**，进程启动时据此自动恢复执行器。放在 [PRIVATE_DIR_NAME]
+     * 而非 bind 目录：Root 通道的口径是"仅用户可配"，guest（DSH）可写的目录放标记
+     * 等于把开关交给了沙箱内进程。
+     */
+    const val FILE_ROOT_ENABLED = "root-enabled"
+
+    /**
+     * ADB 无线连接目标的日志（位于私有目录内）。
+     *
+     * adb server 是独立进程，**不跨重启持久化连接目标**——重启后沙箱内 `adb devices`
+     * 为空，用户必须逐台重连。本文件按行记录 `ip:port`，宿主 connect 成功后追加、
+     * 全部断开后清空，恢复时逐条重发。该文件仅由宿主维护，guest 不读取。
+     */
+    const val FILE_ADB_CONNECT_JOURNAL = "adb-connect-journal"
+
     /** guest 侧密钥目录（附加密钥的加载目标）。 */
     const val GUEST_VENDOR_KEYS_DIR = "$GUEST_ANDROID_DIR/keys"
 

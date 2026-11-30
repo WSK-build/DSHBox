@@ -13,6 +13,7 @@
     <string name="dev_root_subtitle">Exécuter des commandes en root (uid 0)</string>
     <string name="dev_root_subtitle_unrooted">Cet appareil n\'est pas rooté ; ce canal est indisponible.</string>
     <string name="dev_root_guidance_unrooted">Aucun su exécutable trouvé sur cet appareil. Le canal Root nécessite un appareil rooté (Magisk / KernelSU / APatch, etc.) dont le gestionnaire de root ne cache pas su à cette application (par exemple DenyList ou Masquer l’application de Magisk). Sans root ni autorisation, l’interrupteur reste désactivé et l’exécuteur ne démarre pas ; les réglages ci-dessous restent consultables et préconfigurables.</string>
+    <string name="dev_root_resume_pending">Root était activé avant le dernier redémarrage ; l’exécuteur est en cours de restauration automatique. Si cette note persiste, l’autorisation su a été refusée ou est indisponible ; éteignez puis rallumez l’interrupteur pour réessayer.</string>
 
     <string name="dev_section_transport">Connexion</string>
     <string name="dev_transport_unix">Socket Unix (cette app et le bac à sable uniquement)</string>

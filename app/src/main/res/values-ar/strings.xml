@@ -419,9 +419,9 @@
     <string name="home_metrics_memory">الذاكرة</string>
     <string name="home_metrics_storage">التخزين</string>
     <string name="home_update_highlights_title">أبرز ملامح التحديث (v%1$s)</string>
-    <string name="home_update_highlights_added">جديد:\n1. مستويات عامة وإعدادات مخصصة محفوظة لمساعد الهاتف: بدّل القدرات العادية الأربعين دفعة واحدة بين «الإعداد الافتراضي» و«حظر الكل» و«السؤال عن الكل» و«وصول كامل للكل»، أو احفظ تركيبة مخصصة لإعادة استخدامها؛ يحصل التثبيت الجديد على إعدادات موصى بها، ويحتفظ المستخدم الحالي بمستوياته المختارة؛\n2. قائمة التطبيقات المحمية: لا يمكن للمساعد تشغيل التطبيقات في القائمة أو قراءتها أو التحكم بها؛ والتطبيقات المضافة أثناء انتظار التأكيد تُطبّق فورًا (قنوات Shizuku الكامل وADB وroot لا تخضع لهذه القائمة)؛\n3. مفتاح «قدرة Shizuku الكاملة» (متوقف افتراضيًا): مستقل عن تأكيدات القدرات العادية، ويسمح بتنفيذ أوامر خارج قائمة الأفعال المدمجة، ويعرض هوية التنفيذ الحالية وشروط التفعيل؛\n4. قدرة «حالة الجهاز»: تقرأ الوقت والبطارية والشاشة والشبكة والصوت والسطوع ومعلومات الجهاز في استدعاء واحد، دون Shizuku ودون نافذة إذن؛\n5. معاينة حية للشاشة الافتراضية في الشريط الجانبي الأيمن من DSH: النقر والسحب والرجوع وزر Home والتحديث والتدوير والنقل إلى الشاشة الرئيسية والإرجاع إلى الشاشة الافتراضية والتحرير. التحرير يغلق تطبيقات الشاشة الافتراضية فقط ولا ينقل المهام إلى الشاشة الرئيسية</string>
-    <string name="home_update_highlights_fixed">إصلاح:\n1. لم تعد مداخل التأكيد تختفي أو تتكرر: يظهر مدخل واحد فقط في كل مرة؛ وعند مغادرة صفحة المساعد تُجرّب بطاقة التراكب أولًا ثم يُستخدم الإشعار عند تعذّرها؛ وأصبح «السماح لهذه الجلسة» يغطي كل قدرة مضبوطة على «السؤال عند كل استدعاء»؛\n2. توحيد سلوك المستويات: لم تعد القدرات المضبوطة على «وصول كامل» تُحجب بطبقة تأكيد ثانية؛ ويظل «السؤال عند كل استدعاء» يطلب التأكيد في كل مرة، ويظل «محظور» يرفض مباشرة؛\n3. وضع «تفضيل الخلفية» يتبع وجهة الهدف: عند تعذّر إكمال خطوة في الخلفية تُذكر أسباب التخفيض بدلًا من الانتقال الصامت إلى المقدمة؛ ولا تُعاد النتائج المجهولة تلقائيًا؛\n4. أصبح Shizuku يفرّق بين عدم التشغيل وعدم التصريح وعدم اتصال خدمة المستخدم، ويعرض الخطوة التالية لكل حالة بدلًا من «الخدمة متوقفة» العام؛\n5. بعد إرسال الإشعار يتم التحقق من ظهوره؛ وإذا تعذّر تأكيد الظهور تُعاد النتيجة كغير معروفة بدلًا من اعتبارها «أُرسل»؛\n6. تُنشأ الشاشات الموثوقة على الشاشات الكبيرة بحجم آمن؛ وعند تعذّر إنشاء شاشة آمنة يتم الرجوع صراحةً إلى الوضع الأمامي بدلًا من فشل الإنشاء المتكرر</string>
-    <string name="home_update_highlights_improved">تحسين:\n1. توسّع قراءة الوسائط من الصور والفيديو إلى الصور والفيديو والصوت، بنوع واحد لكل استدعاء وفحص إذن لكل نوع؛\n2. رُفع حد تسجيل الميكروفون لكل مرة من 30 ثانية إلى 120 ثانية، مع توسيع مهلة الانتظار وفقًا لذلك</string>
+    <string name="home_update_highlights_added">إضافات:\n1. اكتشاف واجهة DSH المحلية والإشعارات: تدعم لوحة الكرة العائمة قائمة الجلسات والنص الحالي والردود المتدفقة وإرسال الرسائل؛ تتم متابعة الجلسات الجديدة أو النشطة تلقائيًا، ويمكن إرسال إشارة اكتمال حتى عند الاكتمال السريع؛ تتضمن إشعارات الاكتمال واهتزاز المهمة معاينة من 600 حرف وإزالة تكرار لكل جلسة؛\n2. الكرة واللوحة العائمة: السحب والالتصاق بالحواف والتثبيت والسحب من الأعلى وتغيير الحجم من الأسفل يمينًا؛ تبقى تبويبات المحادثة والشاشة الافتراضية ظاهرة ويدعم صف لوحة المفاتيح الإدخال المباشر؛ تستخدم معاينة الشاشة الافتراضية قناة JPEG منخفضة التردد مستقلة، ويمكن توسيعها لملء اللوحة مع إمكانية السحب وتغيير الحجم؛\n3. التشغيل التلقائي والبقاء: مستقبل إقلاع، وتشغيل تلقائي للصندوق الرملي وDSH بعد bootstrap، ومفاتيح إبقاء الشاشة مضاءة والكرة العائمة وقفل الاستيقاظ؛\n4. ملفات الحاوية: يعرض منتقي ملفات النظام عرضًا مدمجًا لـ guest /root للمشاريع والمشاركة وguest home مع القراءة والكتابة؛\n5. الإعدادات: صفحات فرعية للعام والأذونات والبقاء، مع توحيد حل صفحات النظام والرجوع إلى تفاصيل التطبيق.</string>
+    <string name="home_update_highlights_fixed">إصلاحات:\n1. لم يعد Gecko يثبت المنفذ 3080؛ يتكيف كلا العارضين ضمن 3080..3099، بما في ذلك جسر الحالة وتوافق الصفحة وفحوص الصحة؛\n2. تستخدم فحوص الصحة رمز الإطلاق، ولم تعد الخدمات الأخرى التي ترجع 401/403 على المنفذ تُعد DSH جاهزًا؛\n3. تمت إزالة الفجوة الثابتة أعلى لوحة المفاتيح في System WebView وأصبحت الصفحة تصل إلى أعلى لوحة المفاتيح؛\n4. لوحة مفاتيح Gecko: يتم تغيير حجم GeckoView من IME inset وتضيق الصفحة AppFrame من visualViewport لتتبع الأشرطة الجانبية والمحرر؛\n5. يطابق سوق الإضافات الحزم المثبتة باسم npm فقط، لإصلاح نتائج مثبت الخاطئة الناتجة عن تشابه الأسماء المختصرة في GitHub؛\n6. تم إغلاق سباق تدمير قفل الاستيقاظ حتى لا يبقى قفل بعد تدمير الخدمة؛\n7. يستعيد وضع المطور علامة root وخادم ADB وأهداف الاتصال بعد إعادة التشغيل، ولم يعد يحذف root CLI دون شرط؛\n8. تعالج إخفاقات تثبيت إضافة المحول التراجع عن التثبيت فقط ولم تعد تدخل فرع فشل إلغاء التثبيت.</string>
+    <string name="home_update_highlights_improved">تحسينات:\n1. أصبحت الإعدادات صفوف دخول في الصفحة الرئيسية، مع تفاصيل في صفحات فرعية واستعادة موضع التمرير عند العودة؛\n2. تشترك صفحة الملفات ومزود ملفات الحاوية في تعيين مسارات SandboxFiles.</string>
     <string name="home_update_highlights_support">يُعنى بهذا المشروع مطوّر في وقت فراغه. إذا كان مفيداً لك، ففكر في منحه نجمة.</string>
     <string name="home_update_highlights_star">نجمة على GitHub</string>
     <string name="home_update_highlights_feedback">إرسال ملاحظات</string>
@@ -686,7 +686,7 @@
     <string name="settings_sandbox_start">تشغيل الصندوق الرملي</string>
     <string name="settings_sandbox_stop">إيقاف الصندوق الرملي</string>
     <string name="settings_section_about">حول</string>
-    <string name="settings_section_general">عام</string>
+    <string name="settings_section_general">الإعدادات العامة</string>
     <string name="settings_section_dsh">DSH</string>
     <string name="settings_section_permissions">الصلاحيات</string>
     <string name="settings_section_sandbox">الصندوق الرملي</string>
@@ -1029,4 +1029,48 @@
     <string name="dsh_renderer_system_advice">إذا أظهر تقرير DSH الفعلي غياب إمكانات، فحدّث موفّر WebView عبر قناة التحديث التي يدعمها جهازك. يتحكّم Android والشركة المصنّعة في الموفّرين المتاحين؛ تغيير UA لا يحدّث المحرّك.</string>
     <string name="dsh_renderer_preparing_attachment">جارٍ تجهيز المرفق</string>
     <string name="dsh_renderer_prepared_bytes">تم تجهيز %1$s ميبيبايت</string>
-</resources>
+
+    <!-- 权限与保活（keep-alive）分组：开关全部默认关闭 -->
+    <string name="settings_section_keep_alive">الأذونات والإبقاء حيًّا</string>
+    <string name="settings_toggle_on">مفعّل</string>
+    <string name="settings_toggle_off">معطّل</string>
+    <string name="settings_battery_opt_title">التشغيل في الخلفية (تحسين بطارية النظام)</string>
+    <string name="settings_battery_opt_allowed">مسموح</string>
+    <string name="settings_battery_opt_not_allowed">غير مسموح</string>
+    <string name="settings_bg_hogs_title">السماح باستهلاك بطارية مرتفع في الخلفية</string>
+    <string name="settings_autostart_title">السماح بالبدء التلقائي</string>
+    <string name="settings_open_system">فتح الإعدادات</string>
+    <string name="settings_open_failed">تعذّر فتح إعدادات النظام</string>
+    <string name="settings_keep_screen_on">إبقاء الشاشة مضاءة أثناء وجود التطبيق في المقدمة</string>
+    <string name="settings_keep_floating_ball">كرة عائمة لسطح المكتب</string>
+    <string name="settings_keep_wakelock">متابعة التشغيل مع انطفاء الشاشة</string>
+    <string name="keepalive_ball_status_running">DSH يعمل</string>
+    <string name="keepalive_ball_status_stopped">DSH متوقف</string>
+    <string name="keepalive_ball_status_starting">بدء DSH</string>
+    <string name="keepalive_ball_status_sandbox_only">الصندوق الرملي يعمل · DSH متوقف</string>
+    <string name="keepalive_ball_status_error">فشل البدء</string>
+    <string name="keepalive_ball_conversation_none">لا توجد محادثة بعد</string>
+    <string name="keepalive_ball_tab_chat">المحادثة</string>
+    <string name="keepalive_ball_tab_preview">الشاشة الافتراضية</string>
+    <string name="keepalive_ball_pin">تثبيت</string>
+    <string name="keepalive_ball_unpin">إغلاق</string>
+    <string name="keepalive_ball_role_user">أنت</string>
+    <string name="keepalive_ball_role_dsh">DSH</string>
+    <string name="keepalive_ball_session_pick">اضغط لتحديث الجلسات</string>
+    <string name="keepalive_ball_session_empty">لا توجد جلسات</string>
+    <string name="keepalive_ball_session_running">قيد التشغيل</string>
+    <string name="keepalive_ball_input_open">إدخال</string>
+    <string name="keepalive_ball_input_send">إرسال</string>
+    <string name="keepalive_ball_input_hint">راسل DSH…</string>
+    <string name="keepalive_ball_send_failed">فشل الإرسال</string>
+    <string name="keepalive_ball_preview_empty">الشاشة الافتراضية غير قيد التشغيل</string>
+    <string name="keepalive_ball_preview_expand">توسيع الشاشة الافتراضية</string>
+    <string name="keepalive_ball_preview_collapse">طي الشاشة الافتراضية</string>
+    <string name="settings_app_autostart">بدء الصندوق الرملي وDSH عند فتح التطبيق أو الإقلاع</string>
+
+    <!-- 会话信号（conversation signals）：通知渠道名与两项开关 -->
+    <string name="signal_channel_name">تنبيهات المحادثة</string>
+    <string name="signal_done_title">اكتملت المحادثة</string>
+    <string name="signal_notify_toggle">إشعار انتهاء المحادثة</string>
+    <string name="signal_vibrate_toggle">اهتزاز عند الاكتمال</string>
+    </resources>

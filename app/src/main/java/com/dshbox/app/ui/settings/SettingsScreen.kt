@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,20 +19,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,9 +40,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +51,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.os.LocaleListCompat
 import com.dshbox.app.BuildConfig
 import com.dshbox.app.DshApp
 import com.dshbox.app.R
@@ -64,7 +60,6 @@ import com.dshbox.app.util.ArchiveExtractor
 import com.dshbox.app.util.BackgroundOps
 import com.dshbox.app.util.SandboxCleanup
 import com.dshbox.app.util.formatFileSize
-import com.dshbox.app.util.queryDisplayName
 import com.dshbox.app.common.AppError
 import com.dshbox.app.common.AppResult
 import com.dshbox.app.common.UiText
@@ -78,15 +73,8 @@ import com.dshbox.app.service.SandboxService
 import com.dshbox.app.dsh.DshRendererReportStore
 import com.dshbox.app.dsh.DshDiagnosticLogs
 import com.dshbox.app.ui.theme.AppDshAddressState
-import com.dshbox.app.ui.theme.AppDshBehaviorState
-import com.dshbox.app.ui.home.AppUpdateHighlightsState
-import com.dshbox.app.ui.theme.AppLanguage
-import com.dshbox.app.ui.theme.AppLocaleState
-import com.dshbox.app.ui.theme.AppThemeState
-import com.dshbox.app.ui.theme.ThemeMode
 import com.dshbox.app.common.R as CommonR
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -113,10 +101,13 @@ fun SettingsScreen(
     val resources = configurationAwareResources()
     val scope = rememberCoroutineScope()
     val sandboxManager = (context.applicationContext as DshApp).container.sandboxManager
+    // 主页滚动状态（rememberSaveable + ScrollState.Saver）提前到子页分支前：
+    // 子页覆盖式挂载时主页分支提前 return；若滚动状态在 Column 内联创建，会随
+    // 分支退出而丢失。提前在顶部常驻注册后，从子页返回时滚动位置自动恢复。
+    val homeScrollState = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     var showDiagnostics by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
     var diagnosticsLogView by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var showBatteryDialog by remember { mutableStateOf(false) }
     // 在线导入运行环境包（base/node 退出 APK 的主链路）：0=隐藏 1=入口页 2=Linux层 3=node层。
     var onlineImportPage by remember { mutableStateOf(0) }
     // 首页直达：pending 置位时打开入口页并复位标记。
@@ -126,14 +117,12 @@ fun SettingsScreen(
             onPendingOnlineImportConsumed()
         }
     }
-    // 语言选择器单选对话框（通用区块）。
-    var showLanguageDialog by remember { mutableStateOf(false) }
-    // DSH 回车键单选对话框（通用区块，与语言选择器同一风格）。
-    var showEnterKeyDialog by remember { mutableStateOf(false) }
-    // 本机 DSH 状态栏单选对话框（开启 / 关闭两档，与语言/回车同一风格）。
-    var showStatusBarDialog by remember { mutableStateOf(false) }
-    // 首页「版本更新要点」卡开关单选对话框（开启 / 关闭，与语言/回车同一风格）。
-    var showUpdateHighlightsDialog by remember { mutableStateOf(false) }
+    // 二级页挂载状态：「通用」与「权限与保活」在主页收敛为一行入口，
+    // 点击后覆盖式挂载对应子页（与在线导入/DSH 在线更新子页同一模式）。
+    // rememberSaveable：语言切换触发 Activity 重建后保持用户所在子页位置，
+    // 不弹回主页（与 MainScreen selectedTab 同一口径）。
+    var showGeneralPage by rememberSaveable { mutableStateOf(false) }
+    var showKeepAlivePage by rememberSaveable { mutableStateOf(false) }
     var updateChecking by remember { mutableStateOf(false) }
     var updateCheckResult by remember { mutableStateOf<AppUpdater.CheckResult?>(null) }
     var showUpdateCheckDialog by remember { mutableStateOf(false) }
@@ -378,6 +367,28 @@ fun SettingsScreen(
         return
     }
 
+    // 「通用」二级页（覆盖式挂载）：主题/语言/DSH 状态栏/回车键/更新要点
+    // 五项整体迁入，交互不变；backEnabled 跟随 isActive，页签切走时不吞返回键。
+    if (showGeneralPage) {
+        GeneralSettingsScreen(
+            onBack = { showGeneralPage = false },
+            modifier = modifier,
+            backEnabled = isActive,
+        )
+        return
+    }
+
+    // 「权限与保活」二级页（覆盖式挂载）：三行系统权限引导 + 三项保活开关
+    // （默认全关、互不联动，只写状态存储）；backEnabled 跟随 isActive。
+    if (showKeepAlivePage) {
+        KeepAliveSettingsScreen(
+            onBack = { showKeepAlivePage = false },
+            modifier = modifier,
+            backEnabled = isActive,
+        )
+        return
+    }
+
     // 主层级的系统返回接管：无它时返回键落到 Activity 默认行为（直接结束应用）。
     // 仅在页签激活时启用——设置页常驻组合，切走后不得吞掉其它页签的返回；
     // 子页仍按各自 backEnabled 门控，且组合在本行之前提前 return，优先级更高。
@@ -386,7 +397,7 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(homeScrollState)
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
@@ -520,100 +531,22 @@ fun SettingsScreen(
             )
         }
 
-        SettingsSection(title = stringResource(R.string.settings_section_general)) {
-            Text(
-                text = stringResource(R.string.settings_appearance),
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                ThemeModeButton(
-                    label = stringResource(R.string.settings_appearance_follow_system),
-                    selected = AppThemeState.mode == ThemeMode.SYSTEM,
-                    onClick = { AppThemeState.setMode(context, ThemeMode.SYSTEM) },
-                    modifier = Modifier.weight(1f),
-                )
-                ThemeModeButton(
-                    label = stringResource(R.string.settings_appearance_light),
-                    selected = AppThemeState.mode == ThemeMode.LIGHT,
-                    onClick = { AppThemeState.setMode(context, ThemeMode.LIGHT) },
-                    modifier = Modifier.weight(1f),
-                )
-                ThemeModeButton(
-                    label = stringResource(R.string.settings_appearance_dark),
-                    selected = AppThemeState.mode == ThemeMode.DARK,
-                    onClick = { AppThemeState.setMode(context, ThemeMode.DARK) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // 语言选择器（联合国六语 + 跟随系统，默认跟随系统）。
-            // 用分隔线把「主题」按钮组与「语言」行切开，而不是只靠 16dp 留白——
-            // 三个按钮与下面一行在竖向上都是等宽块，光靠留白会被读成同一组。
-            // 按钮组自身没有行内边距，上下各补 10dp 才不会贴着线。
-            Spacer(modifier = Modifier.height(10.dp))
-            SettingsDivider()
-            val currentLanguageLabel = when (val lang = AppLocaleState.current) {
-                AppLanguage.SYSTEM -> stringResource(R.string.settings_appearance_follow_system)
-                else -> lang.nativeName
-            }
-            SettingsRow(
-                title = stringResource(R.string.settings_language),
-                value = currentLanguageLabel,
-                onClick = { showLanguageDialog = true },
-            )
-            // 本机 DSH 页面系统状态栏（默认「关闭」= 全屏沉浸，保持既有行为）：
-            // 与语言/回车键同款单选对话框（开启 / 关闭），标题本身说明作用域
-            // 仅本机 DSH 页面、不影响远程页面，不再另设副标题。
-            SettingsDivider()
-            SettingsRow(
-                title = stringResource(R.string.settings_dsh_status_bar_short),
-                value = stringResource(
-                    if (AppDshBehaviorState.localStatusBarVisible) {
-                        R.string.settings_dsh_status_bar_on
-                    } else {
-                        R.string.settings_dsh_status_bar_off
-                    },
-                ),
-                onClick = { showStatusBarDialog = true },
-            )
-            // DSH 回车键二档（换行 / 发送消息，默认换行）：与语言行同一
-            // 单选对话框交互；写入偏好后重启生效（渲染器注入配置按现值装配）。
-            SettingsDivider()
-            SettingsRow(
-                title = stringResource(R.string.settings_dsh_enter_key),
-                value = stringResource(
-                    if (AppDshBehaviorState.enterKeyNewline) {
-                        R.string.settings_dsh_enter_key_newline
-                    } else {
-                        R.string.settings_dsh_enter_key_send
-                    },
-                ),
-                onClick = { showEnterKeyDialog = true },
-            )
-            // 首页「版本更新要点」卡开关（默认开启）：沿用状态栏/回车键同款
-            // 单选对话框；关闭后首页不再展示该卡，重新开启从下个版本起展示。
-            SettingsDivider()
-            SettingsRow(
-                title = stringResource(R.string.settings_update_highlights),
-                value = stringResource(
-                    if (AppUpdateHighlightsState.enabled) {
-                        R.string.settings_update_highlights_on
-                    } else {
-                        R.string.settings_update_highlights_off
-                    },
-                ),
-                onClick = { showUpdateHighlightsDialog = true },
+        // 「通用」收敛为主页一行入口：原平铺五项（主题/语言/DSH 状态栏/
+        // 回车键/更新要点）整体迁入二级页 GeneralSettingsScreen，降低主页
+        // 信息密度；分区标题与入口行同名时省略卡片标题（与「诊断与日志」卡同例）。
+        SettingsSection {
+            SettingsActionRow(
+                title = stringResource(R.string.settings_section_general),
+                onClick = { showGeneralPage = true },
             )
         }
 
-        SettingsSection(title = stringResource(R.string.settings_section_permissions)) {
+        // 「权限与保活」收敛为主页一行入口：原「厂商保活引导弹窗」删除，
+        // 三行系统权限引导与三项保活开关统一在二级页 KeepAliveSettingsScreen。
+        SettingsSection {
             SettingsActionRow(
-                title = stringResource(R.string.settings_battery_whitelist),
-                onClick = { showBatteryDialog = true },
+                title = stringResource(R.string.settings_section_keep_alive),
+                onClick = { showKeepAlivePage = true },
             )
         }
 
@@ -912,22 +845,8 @@ fun SettingsScreen(
         )
     }
 
-    if (showBatteryDialog) {
-        AlertDialog(
-            onDismissRequest = { showBatteryDialog = false },
-            title = { Text(stringResource(R.string.settings_battery_whitelist)) },
-            text = { Text(stringResource(R.string.settings_battery_whitelist_message)) },
-            confirmButton = {
-                TextButton(onClick = { showBatteryDialog = false }) {
-                    Text(stringResource(R.string.home_stop_cancel))
-                }
-            },
-        )
-    }
-
-    // 语言单选对话框。语言项显示各语言「自称」（不随界面语言翻译）；
-    // 跟随系统项附注当前系统语言，帮助用户确认系统语言归属。选择即生效
-    // （AppCompatDelegate 重建前台 Activity），无需重启。
+    // 检查更新结果弹窗。语言选择器/回车键/状态栏/更新要点四组单选对话框
+    // 已随「通用」五项迁入 GeneralSettingsScreen 二级页。
     if (showUpdateCheckDialog) {
         val res = updateCheckResult
         val msg = when {
@@ -957,206 +876,6 @@ fun SettingsScreen(
                 }
             },
         )
-    }
-
-    if (showLanguageDialog) {
-        val systemLocaleName = remember {
-            LocaleListCompat.getDefault().get(0)?.displayName.orEmpty()
-        }
-        AlertDialog(
-            onDismissRequest = { showLanguageDialog = false },
-            title = { Text(stringResource(R.string.settings_language)) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                ) {
-                    AppLanguage.entries.forEach { lang ->
-                        val selected = AppLocaleState.current == lang
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    AppLocaleState.set(context, lang)
-                                    showLanguageDialog = false
-                                }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = selected, onClick = null)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                if (lang == AppLanguage.SYSTEM) {
-                                    Text(
-                                        text = stringResource(R.string.settings_appearance_follow_system),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                    if (systemLocaleName.isNotEmpty()) {
-                                        Text(
-                                            text = stringResource(
-                                                R.string.settings_language_system_locale,
-                                                systemLocaleName,
-                                            ),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        text = lang.nativeName,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showLanguageDialog = false }) {
-                    Text(stringResource(R.string.home_stop_cancel))
-                }
-            },
-        )
-    }
-
-    // DSH 回车键单选对话框：换行 / 发送消息两档。默认「换行」（裸 Enter
-    // 映射换行）；选择即写偏好即时生效——已建立的页面经渲染器推送翻转
-    // 可变全局，页面重载/新会话按注入配置初值生效。
-    if (showEnterKeyDialog) {
-        AlertDialog(
-            onDismissRequest = { showEnterKeyDialog = false },
-            title = { Text(stringResource(R.string.settings_dsh_enter_key)) },
-            text = {
-                Column {
-                    AlertDialogRadioOption(
-                        label = stringResource(R.string.settings_dsh_enter_key_newline),
-                        selected = AppDshBehaviorState.enterKeyNewline,
-                        onSelect = {
-                            AppDshBehaviorState.setEnterKeyNewline(context, true)
-                            showEnterKeyDialog = false
-                        },
-                    )
-                    AlertDialogRadioOption(
-                        label = stringResource(R.string.settings_dsh_enter_key_send),
-                        selected = !AppDshBehaviorState.enterKeyNewline,
-                        onSelect = {
-                            AppDshBehaviorState.setEnterKeyNewline(context, false)
-                            showEnterKeyDialog = false
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showEnterKeyDialog = false }) {
-                    Text(stringResource(R.string.home_stop_cancel))
-                }
-            },
-        )
-    }
-
-    // 本机 DSH 页面系统状态栏单选对话框（开启 / 关闭，默认关闭 = 全屏）：
-    // 选择即写偏好即时生效（主框架沉浸判定在重组时读现值）。
-    if (showStatusBarDialog) {
-        AlertDialog(
-            onDismissRequest = { showStatusBarDialog = false },
-            title = { Text(stringResource(R.string.settings_dsh_status_bar)) },
-            text = {
-                Column {
-                    AlertDialogRadioOption(
-                        label = stringResource(R.string.settings_dsh_status_bar_on),
-                        selected = AppDshBehaviorState.localStatusBarVisible,
-                        onSelect = {
-                            AppDshBehaviorState.setLocalStatusBarVisible(context, true)
-                            showStatusBarDialog = false
-                        },
-                    )
-                    AlertDialogRadioOption(
-                        label = stringResource(R.string.settings_dsh_status_bar_off),
-                        selected = !AppDshBehaviorState.localStatusBarVisible,
-                        onSelect = {
-                            AppDshBehaviorState.setLocalStatusBarVisible(context, false)
-                            showStatusBarDialog = false
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showStatusBarDialog = false }) {
-                    Text(stringResource(R.string.home_stop_cancel))
-                }
-            },
-        )
-    }
-
-    // 首页「版本更新要点」卡开关单选对话框（开启 / 关闭，默认开启）：
-    // 开启档的副文案简述展示时机——每个版本更新后展示一次，点关闭即不再出。
-    if (showUpdateHighlightsDialog) {
-        AlertDialog(
-            onDismissRequest = { showUpdateHighlightsDialog = false },
-            title = { Text(stringResource(R.string.settings_update_highlights)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.settings_update_highlights_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    AlertDialogRadioOption(
-                        label = stringResource(R.string.settings_update_highlights_on),
-                        selected = AppUpdateHighlightsState.enabled,
-                        onSelect = {
-                            // 重新开启按「下个版本起展示」口径：把当前版本记为
-                            // 已展示，避免用户刚打开开关就被本版本卡片再弹一次
-                            AppUpdateHighlightsState.setEnabled(context, true)
-                            AppUpdateHighlightsState.markShownForCurrentVersion(
-                                context,
-                                BuildConfig.VERSION_CODE.toLong(),
-                            )
-                            showUpdateHighlightsDialog = false
-                        },
-                    )
-                    AlertDialogRadioOption(
-                        label = stringResource(R.string.settings_update_highlights_off),
-                        selected = !AppUpdateHighlightsState.enabled,
-                        onSelect = {
-                            AppUpdateHighlightsState.setEnabled(context, false)
-                            showUpdateHighlightsDialog = false
-                        },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showUpdateHighlightsDialog = false }) {
-                    Text(stringResource(R.string.home_stop_cancel))
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun ThemeModeButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (selected) {
-        Button(
-            shape = MaterialTheme.shapes.medium,
-            onClick = onClick,
-            modifier = modifier.height(44.dp),
-        ) {
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
-        }
-    } else {
-        OutlinedButton(
-            shape = MaterialTheme.shapes.medium,
-            onClick = onClick,
-            modifier = modifier.height(44.dp),
-        ) {
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false)
-        }
     }
 }
 
@@ -1188,29 +907,6 @@ private fun SettingsSection(
                 content()
             }
         }
-    }
-}
-
-/**
- * 单选对话框的选项行（与语言选择器同一交互风格）：行首单选点 + 单行
- * 文案，点击即选定并关闭弹窗（由调用方回调写入偏好）。
- */
-@Composable
-private fun AlertDialogRadioOption(
-    label: String,
-    selected: Boolean,
-    onSelect: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onSelect)
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

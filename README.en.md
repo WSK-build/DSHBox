@@ -35,14 +35,14 @@
 
 ## What's new
 
-Current version: **v1.5.5** (2026-11-16) — **Phone control refinements · Virtual-display preview.**
+Current version: **v1.5.6** (2026-11-30) — **General settings · Permissions and keep-alive · Floating ball · Several issue fixes.**
 
-1. The phone assistant gains **global tiers and custom presets**: switch all 40 regular capabilities between Default config / Block all / Ask for all / Full access for all, or save a custom preset; fresh installs get recommended tiers and existing users keep their chosen tiers;
-2. New **Protected apps** list: listed apps cannot be launched, read, or controlled by the assistant; apps added while an approval is pending are checked again before dispatch (the Full Shizuku / ADB / root channels are not restricted by this list);
-3. New **Full Shizuku capability** switch (off by default): independent of regular capability approvals, it allows any shell command outside the built-in capability table and shows the current execution identity and activation requirements;
-4. New **Device status** capability: read time, battery, screen, network, volume, brightness and device information; media reading supports audio, and microphone recording is capped at 120 seconds;
-5. New **live virtual-display preview** in the DSH right sidebar: tap, swipe, back, Home, refresh, rotate, move to the main display, move back, and release; release only closes apps on the virtual display and leaves the main display on DSHBox;
-6. Fixes approval entries going missing or appearing twice, tiers being blocked by a second approval layer, background-preferred mode silently switching to the foreground, false notification results, and generic Shizuku status messages; background-preferred mode now follows the target landing surface, and large screens create trusted displays with a safe size.
+1. The floating-ball panel now connects to the **DSH local API**: it supports the session list, the current session transcript, streamed replies and message sending; new or running sessions are followed automatically, and fast completions can still re-send the completion signal; it adds a “Conversation finished notification” and “Task completion vibration” (600-character preview, deduplicated per session);
+2. **Floating ball and floating panel**: supports dragging, edge snapping with idle edge-collapse, pinning, dragging from the top and bottom-right resizing; the Chat / Virtual display tabs are always present, and the bottom keyboard row supports direct input; virtual-display preview uses an independent low-frequency JPEG channel, can expand to fill the panel, and remains draggable and resizable after expanding;
+3. **Boot, app auto-start and keep-alive**: adds a boot receiver, and automatically starts the sandbox and DSH when the app opens; combined startup waits for bootstrap to complete and then starts the sandbox first and DSH second; adds keep-screen-on, desktop floating ball and continue-running-with-screen-off switches;
+4. **Container file access**: the system file picker now exposes a merged guest /root view, with browsing and read/write access for projects, the shared area and guest home;
+5. **Two-level settings structure**: General settings and Permissions & keep-alive subpages, with unified system-page resolution and an app-details fallback when no candidate page is available;
+6. **Fixes** for Gecko port pinning, false health-check results, the System WebView keyboard gap, the Gecko keyboard sidebar not following the keyboard, the plugin marketplace falsely reporting installed packages, the wake-lock destruction race, developer-mode recovery, and the adapter-plugin rollback direction.
 
 See **[CHANGES.md](CHANGES.md)** for the complete changes in each version.
 
@@ -50,23 +50,7 @@ See **[CHANGES.md](CHANGES.md)** for the complete changes in each version.
 
 ## Core features
 
-### 1. Remote connection (new in v1.5.2)
-
-The Home page gains a new “Remote” tab for connecting to DSH running on a computer or other devices. Remote sessions share the same host, file-delivery and diagnostics capabilities as local DSH.
-
-- **Scan / paste pairing**: scan the pairing code shown by the desktop remote plugin, or paste a pairing link containing a token; a confirmation card is shown before pairing, and the device profile is created only after confirmation.
-- **Adapted plugins**: dsh-remote-web-gateway, dsh-full-remote, dsh-bridge, dsh-pocket, generic URL tickets, the dsh-Remote scheme, ChongYep, saya-ch / dsh-mobile, plus account-based direct-connection entries such as ZCode workspace and DSH Remote.
-- **Proxy and direct connection**: proxy mode forwards through the phone's local loopback and works with plaintext LAN traffic and self-signed certificates; direct mode lets the renderer access HTTPS addresses directly with a shorter path. The two modes can be switched per endpoint.
-- **Multi-device management**: devices are organized into groups and can be created, renamed, moved between groups and deleted; each endpoint stores the target address, channel type, session mode and retention policy.
-- **Stable isolation**: each device is bound to its own loopback IP, and each endpoint gets a stable port that is persisted; deleting a device recycles the slot and retires the port.
-- **Session retention**: supports a default tier, per-endpoint overrides and a “permanent” tier; the hot pool keeps pages within its capacity, so leaving and returning does not reload a session.
-- **External links and attachments**: links to the same upstream open in place within a remote page, while off-site http(s) links and page-open requests go to the system browser; file selection reuses the local seven-source attachment panel.
-- **Remote downloads**: page downloads are collected under `DSHBox/download-remote`, with a bottom downloader, result notifications, and open-file / open-folder actions; when a cross-origin `<a download>` hits an approved file CDN, the navigation is canceled and handed to the downloader.
-- **dsh-mobile / saya-ch**: parses JSON descriptors and URL pairing links and verifies the instance fingerprint and session CA; native-pair exchanges the session Cookie and CSRF token, device credentials persist and native-renew renews them automatically; iroh transport addresses are explicitly rejected, with guidance to switch to LAN or Cloudflare mode.
-- **Web Agents**: web Agents such as WorkBuddy and MiniMax can connect as remote pages; WorkBuddy downloads support Tencent Cloud object-storage CDN tenant prefixes.
-- **Six-language UI**: the remote panel, pairing, QR scanning, settings, error messages and downloader are available in Chinese, English, Arabic, Spanish, French and Russian.
-
-### 2. Fully embedded local DeepSeek Harness with dual rendering
+### 1. Fully embedded local DeepSeek Harness with dual rendering
 
 #### (1) DeepSeek Harness fully embedded local runtime
 
@@ -74,7 +58,7 @@ The Home page gains a new “Remote” tab for connecting to DSH running on a co
 - **Runtime hard-link compatibility shim**: Android app-data partitions (FBE/FUSE) reject hard links, while DSH uses `link()` as its primitive for publishing files without overwriting, which breaks session persistence, file tools and attachment publishing. At startup the app replaces `node:fs/promises.link` via `node --import`; when the platform refuses the hard link, it falls back to a content copy that preserves the no-overwrite semantics.
 - **Atomic writer locks**: the same shim intercepts Promise `writeFile` for `wx` lock creation, writes the full PID to a temporary file first, then exclusively creates the `.lock` via `renameat2(RENAME_NOREPLACE)`, eliminating empty locks from forced kills; historical empty locks are recovered only after a kernel write lease (`F_SETLEASE`) confirms no live writer holds the file. Zero DSH source changes.
 - **Zero DSH source changes**: compatibility logic lives in the app, the renderer adapter, bundled extensions and runtime wiring; the bundled DSH layer keeps upstream files and business logic unchanged.
-- **Full-screen DSH workspace**: the DSH tab resolves launchToken automatically on the local address, uses a mobile user agent, handles keyboard and visual viewport, and supports pinch-to-zoom; a draggable floating ball still provides refresh plus quick switching to Home, Files, Terminal and Browser, and Home keeps the “Browser” and “More” entries.
+- **Full-screen DSH workspace**: the DSH tab resolves launchToken automatically on the local address, uses a mobile user agent, handles keyboard and visual viewport, and supports pinch-to-zoom; a draggable **DSH in-page floating ball** still provides refresh plus quick switching to Home, Files, Terminal and Browser, and Home keeps the “Browser” and “More” entries.
 
 #### (2) DeepSeek Harness access settings
 
@@ -98,6 +82,21 @@ The Home page gains a new “Remote” tab for connecting to DSH running on a co
 - **System WebView compatibility**: APIs required at startup are filled in before the DSH main script runs, entering the page through a single document-start injection; engines that support document-start keep reusing the system WebView, while engines that do not explicitly block navigation and prompt for an upgrade.
 - **Embedded GeckoView 158**: fully uses the bundled rendering engine, with no dependency on the system WebView and no silent fallback; it handles DSH account popups, external links, 401s, file selection, page state, the side panel, keyboard viewport and other differences.
 
+### 2. Remote connection
+
+The Home page gains a “Remote” tab for connecting to DSH running on a computer or other devices. Remote sessions share the same host, file-delivery and diagnostics capabilities as local DSH.
+
+- **Scan / paste pairing**: scan the pairing code shown by the desktop remote plugin, or paste a pairing link containing a token; a confirmation card is shown before pairing, and the device profile is created only after confirmation.
+- **Adapted plugins**: dsh-remote-web-gateway, dsh-full-remote, dsh-bridge, dsh-pocket, generic URL tickets, the dsh-Remote scheme, ChongYep, saya-ch / dsh-mobile, plus account-based direct-connection entries such as ZCode workspace and DSH Remote.
+- **Proxy and direct connection**: proxy mode forwards through the phone's local loopback and works with plaintext LAN traffic and self-signed certificates; direct mode lets the renderer access HTTPS addresses directly with a shorter path. The two modes can be switched per endpoint.
+- **Multi-device management**: devices are organized into groups and can be created, renamed, moved between groups and deleted; each endpoint stores the target address, channel type, session mode and retention policy.
+- **Stable isolation**: each device is bound to its own loopback IP, and each endpoint gets a stable port that is persisted; deleting a device recycles the slot and retires the port.
+- **Session retention**: supports a default tier, per-endpoint overrides and a “permanent” tier; the hot pool keeps pages within its capacity, so leaving and returning does not reload a session.
+- **External links and attachments**: links to the same upstream open in place within a remote page, while off-site http(s) links and page-open requests go to the system browser; file selection reuses the local seven-source attachment panel.
+- **Remote downloads**: page downloads are collected under `DSHBox/download-remote`, with a bottom downloader, result notifications, and open-file / open-folder actions; when a cross-origin `<a download>` hits an approved file CDN, the navigation is canceled and handed to the downloader.
+- **dsh-mobile / saya-ch**: parses JSON descriptors and URL pairing links and verifies the instance fingerprint and session CA; native-pair exchanges the session Cookie and CSRF token, device credentials persist and native-renew renews them automatically; iroh transport addresses are explicitly rejected, with guidance to switch to LAN or Cloudflare mode.
+- **Web Agents**: web Agents such as WorkBuddy and MiniMax can connect as remote pages; WorkBuddy downloads support Tencent Cloud object-storage CDN tenant prefixes.
+
 ### 3. Embedded AI automation browser (Browser)
 
 An independent embedded browser workspace exposes **24 tools** to DSH through the bundled `browser-use` plugin and the sandbox CLI. It is provisioned by default for new users and can be controlled independently through the “DSH browser automation” switch on the Home Cordis tab.
@@ -112,6 +111,8 @@ An independent embedded browser workspace exposes **24 tools** to DSH through th
 Browser handles **embedded web pages** and Pilot handles **native phone apps**, with DSH choosing which to call. Complex cross-page task recovery, long-running streamed responses and some media and site compatibility scenarios are still being improved; full automation is not guaranteed for every task.
 
 ### 4. Phone control (Pilot)
+
+Two channels put the choice between safety and freedom in the user's hands.
 
 #### (1) A safe, controlled phone-assistant channel (the app provides approval interception)
 
@@ -129,7 +130,7 @@ A built-in **catalog of 40 regular phone-control capabilities**, plus an indepen
 | Background virtual display | The user keeps using the device in the foreground while AI operates in the background; automatically degrades to foreground operation under some apps' restrictions |
 
 - **Right-sidebar virtual-display panel**: the DSH right sidebar gains a Virtual display tab with live preview plus tap / swipe / back / Home; it supports refresh, rotate (without recreating the display; apps on it are preserved), move to the main display, move back, and release. Release only closes apps on the virtual display and does not move tasks to the main display; to keep an app, move it to the main display first.
-- **Approval and interaction constraints**: every path above is constrained; per capability you can choose Deny / Ask for approval / Full access. The capability page also provides five global tiers — Default config / Block all / Ask for all / Full access for all / Saved custom preset — and a per-capability editor for saving a custom preset.
+- **Approval and interaction constraints**: every path above is constrained; per capability you can choose Deny / Ask for approval / Full access. The capability page also provides five global tiers — Default config / Block all / Ask for all / Full access for all / Frequently used custom preset — and a per-capability editor for saving a custom preset.
 - **Protected apps**: search, select, or add packages by name; listed apps cannot be launched, read, or controlled by the assistant, and apps added while an approval is pending are checked again before dispatch (the Full Shizuku / ADB / root channels are not restricted by this list).
 - **Full Shizuku capability**: the Privileged page provides an independent switch (off by default) that is not part of the regular three-tier approval; when enabled it allows any shell command outside the built-in capability table and shows the current execution identity and activation requirements.
 - **Floating-window questions**: when the user leaves the DSHBox page, AI can raise a floating window to ask questions; the user can select options, reject them all, or ask for the question again.
@@ -161,7 +162,7 @@ Entered from the Home Cordis tab, plugin-related capabilities are managed in one
 | Safe mode | Starts without loading any third-party plugin, used to recover startup when a third-party plugin crashes DSH |
 | Plugin loading records | View plugin loading per startup segment for troubleshooting |
 | Crash-recovery assistance | The built-in terminal agent **opencode**, with one-tap install / update / uninstall; type `opencode` in the terminal to launch the TUI and complete fixes through natural-language interaction |
-| Emergency repair instance (new in v1.5.3) | When DSH crashes, quickly start a fresh emergency instance (isolated empty data, sharing the current runtime layer, only the mobile-adapt plugin assembled), then switch back after fixing the main instance; a crash-recovery dialog plus a permanent "Emergency repair & instance switching" entry in the Home card "More" menu, with an "Emergency" badge on the card and notification while active |
+| Emergency repair instance | When DSH crashes, quickly start a fresh emergency instance (isolated empty data, sharing the current runtime layer, only the mobile-adapt plugin assembled), then switch back after fixing the main instance; a crash-recovery dialog plus a permanent "Emergency repair & instance switching" entry in the Home card "More" menu, with an "Emergency" badge on the card and notification while active |
 | Plugin marketplace | Lives in the app layer, offering category browsing, search, compatibility checks, install guards and third-party plugin install / update / delete entry points |
 | Installed plugins | Shows the local manifest first, then asynchronously loads the remote catalog; distinguishes active, takes-effect-after-restart, pending-disable, host-denied, incompatible and broken states, avoiding a whole-page wait on weak networks |
 | Bundled-plugin protection | Mobile adaptation, Pilot and browser-use are written into profile dependencies; after third-party plugins are installed, updated or deleted, they are not pushed out when pnpm recomputes `node_modules` |
@@ -196,7 +197,17 @@ The bundled DSH is upgraded to **0.2.2-rc.2**. The System WebView and Gecko rend
 
 The device Back key, autofocus, floating quick switching and the attachment source panel carry over the capabilities completed in v1.5.0. v1.5.1 further moved URL parsing, configuration-file opening and Gecko keyboard handling — which were tied to plugin switches — into the app or explicitly limited them to the Gecko branch, so System WebView is no longer disturbed by Gecko-specific logic.
 
-### 7. File manager
+### 7. Floating ball and floating panel
+
+This floating ball is a persistent entry point on the phone's home screen, distinct from the in-page quick-switch floating ball in DSH. Tap to expand the floating panel and view the DSH session, send messages and preview the background virtual display without leaving the current phone screen.
+
+- **Floating-ball controls**: supports dragging, edge snapping and idle edge-collapse; tap to expand the panel, which supports pinning, dragging from the top and two-axis resizing from the bottom-right corner, and remains movable and resizable while expanded.
+- **Chat tab**: shows the current session's multi-turn transcript, streaming reply and send status; tap the title to open the session list and switch sessions; the keyboard icon at the bottom expands an inline input field for sending messages directly to DSH.
+- **Completion alerts**: works with the DSH local API to follow new and running sessions, then alerts through the “Conversation finished notification” and “Task completion vibration” switches; previews are capped at 600 characters and deduplicated per session.
+- **Virtual-display tab**: the tab stays present with an empty state when the virtual display is not running; previews use an independent low-frequency JPEG channel that does not compete with screenshots, screen recording or the right-sidebar live stream; it can expand to a preview that fills only the floating panel, and keeps the previous frame when no new frame is available.
+- **Switch location**: the desktop floating-ball switch is in General settings.
+
+### 8. File manager
 
 - **Areas**
 
@@ -215,6 +226,7 @@ The device Back key, autofocus, floating quick switching and the attachment sour
 - **External receiving and sharing** (added in v1.5.0): accepts files other apps send via “Share to” or “Open with another app” and lets you pick a save location, supporting multiple files and plain text; the file menu can directly raise the system share sheet, separate from the export function
 - **Global search**: across sandbox + workspace, searching filenames and contents at once, with matching snippets in results
 - **Risk protection**: system directories / node / DSH layers / `.dsh` are labeled by risk level, with strong confirmation before write operations
+- **Container file access (new in v1.5.6)**: the system file picker now exposes a merged guest /root view covering the `projects` workspace, `share/<mount>` shared area and the rest of guest home; supports browsing, reading and writing, and the three segment roots cannot be renamed.
 
 - **Universal file viewer / editor** — a three-tier classification of magic bytes + content sniffing + extension ensures every file has an interface:
 
@@ -229,7 +241,7 @@ The device Back key, autofocus, floating quick switching and the attachment sour
 | Markdown / HTML / SVG | md source editing + Markwon preview (tables included); html / svg offline WebView rendering (JS disabled, network disabled, destroyed on exit) |
 | Unknown / binary | Hex viewing + file info card; external open / edit / share / export as fallback |
 
-### 8. Terminal
+### 9. Terminal
 
 - Multiple windows: a sandbox terminal (full PRoot Debian environment with bash / vim / htop / node / npm / apt / git / python3 / ssh working out of the box) / a restricted-shell fallback, with a floating control panel to create / switch / close
 - **Direct DSH CLI access** (added in v1.4.0): run the official `dsh` commands (web / headless / tui / plugin) directly in the sandbox, the same DSH and the same profile as the web page
@@ -238,7 +250,7 @@ The device Back key, autofocus, floating quick switching and the attachment sour
 - A two-row auxiliary key bar (ESC / TAB / HOME / END / sticky CTRL / paste / arrow keys / page keys / backspace / delete, DECCKM-aware), with pinch-to-zoom font size 8–40sp
 - Based on Termux terminal-emulator / terminal-view (v0.118.0, unmodified) + the in-house `terminal-session` layer
 
-### 9. Settings page
+### 10. Settings page
 
 #### (1) DSH version selection, reset and runtime management (DSH versions are freely selectable, never locked)
 
@@ -254,13 +266,23 @@ The device Back key, autofocus, floating quick switching and the attachment sour
 
 DSH / sandbox / guest command logs can be scrolled, copied and exported; rendering diagnostics distinguish the System provider, Gecko version, page document state, main-thread APIs, the Worker environment and known visual capabilities, and never treat load completion or a version number alone as proof that the page is usable
 
-#### (3) Storage usage and cleanup
+#### (3) General settings
+
+- Entry points for theme, language, DSH status bar, Enter-key behavior, the update-highlights card, auto-starting the sandbox and DSH when opening the app, the desktop floating ball, and task-completion notifications and vibration.
+
+#### (4) Permissions and keep-alive
+
+- Allow background running (system battery optimization), allow auto-start, and the background high-battery-use entry;
+- Keep the screen on while the app is in the foreground;
+- Continue running after the screen turns off.
+
+#### (5) Storage usage and cleanup
 
 - Usage is measured the same way the system does (allocated blocks, hard-link deduplication, app caches included); it refreshes automatically when Settings opens and can be refreshed manually
 - Cleanup items are checked independently: app cache / guest temporary files (only entries older than 24h are cleaned while running) / runtime logs (truncated) / apt download caches; rollback backups are optional with an explicit warning
 - Cleanup is mutually exclusive with background installation / import and never touches `user-data/.dsh` or the runtime layers themselves
 
-### 10. Localization
+### 11. Localization
 
 - Fully localized interface: the six official UN languages — English / 简体中文 / العربية / Español / Français / Русский; follows the system by default and falls back to English for unsupported languages
 - Settings → Appearance adds a “Language” selector: six languages + follow system, effective immediately on selection with no restart; notifications, dialogs, terminal menus and more all switch with the language
@@ -268,7 +290,7 @@ DSH / sandbox / guest command logs can be scrolled, copied and exported; renderi
 - Layout direction: globally always LTR (Arabic text renders normally via Unicode bidi); page navigation and layout are not mirrored as a whole
 - A built-in i18n consistency gate (keys / placeholders / plural forms / hardcoded-string scanning) validates the six-language resources in CI
 
-### 11. Layered PRoot runtime (no root required)
+### 12. Layered PRoot runtime (no root required)
 
 Four layers are provisioned independently; the PRoot userspace sandbox is isolated from the Android host, and the runtime and user data (`user-data/` → guest `/root/projects`) never write into each other:
 
@@ -289,28 +311,27 @@ Four layers are provisioned independently; the PRoot userspace sandbox is isolat
 |---|---|
 | Home | Four sub-tabs — Control / Pilot / Cordis / Remote: sandbox and DSH status control, system status, the phone-control entry, plugin management and remote connection; the Settings entry is at the upper-right corner |
 | Files | Workspace / sandbox / shared-area browsing, move / rename / delete, multi-select batch operations, import / export / share, external file receiving, viewer / editor, search / sort, new files / folders, and `.deb` installation into the sandbox |
-| DSH | Loads `http://127.0.0.1:3080` with System WebView or embedded GeckoView, with automatic authentication, keyboard and page compatibility, floating-ball refresh and quick module switching; also hosts remote connection pages |
+| DSH | Loads `http://127.0.0.1:3080` with System WebView or embedded GeckoView, with automatic authentication, keyboard and page compatibility, DSH in-page floating-ball refresh and quick module switching; also hosts remote connection pages |
 | Terminal | Multi-window terminal, auxiliary key bar, control panel, and direct `dsh` CLI execution |
 | Browser | Embedded browser and AI web assistant, element / region feedback, local web previews, history / bookmarks / downloads and debugging settings |
-
-Settings has moved to the upper-right corner of Home and keeps Appearance (theme / language), storage and cleanup, app updates, DSH and runtime updates / imports, diagnostic logs, feedback and About.
 
 ## Known limitations
 
 - **System WebView compatibility depends on provider capabilities**: parts of the WebView 101 / 124 environments have been tested and can complete the main DSH page flows; older engines lacking document-start or the required standard APIs are blocked from entering with an upgrade prompt. A system WebView version number alone does not guarantee every page works.
 - **Worker / PDF support is not the same as main-page compatibility**: System WebView Workers use an isolated environment; for now diagnostics are provided but no Worker compatibility patches are injected. PDF, Excel or flows depending on newer Worker APIs may need a WebView update, or the embedded Gecko build.
-- **The two APKs cannot be installed at the same time**: the System WebView and Gecko builds share a package name and signature and can only overwrite each other; installing the other build does not wipe Debian, the sandbox, user-data or created workspaces.
-- **Developer mode is an advanced capability**: ADB / Root bypass the Pilot approval system. Users should understand the risks of wireless debugging, external-device access and Root commands and bear the consequences of their own operations. `su`, wireless debugging, hiding and authorization behavior can differ across ROMs.
-- **Protected apps have explicit exemptions**: the Full Shizuku / ADB / root channels are not restricted by the list; it protects the assistant's regular controlled paths and is not system-level isolation.
-- **Virtual-display preview depends on the DSH sidebar API**: it requires DSH `0.2.2-rc.1` or later; the entry is absent on older runtimes, while tools and the CLI are unaffected.
+- **Gecko static content scripts have platform differences on a few new systems**: the login, external-link, configuration-file and navigation critical paths that currently need bridging already use native events, the extension state bridge or runtime links; any future feature that injects into the page main world will still need revalidation.
+- **Virtual-display preview in the DSH right sidebar depends on the DSH sidebar API**: it requires DSH `0.2.2-rc.1` or later; the entry is absent on older runtimes, while tools and the CLI are unaffected.
 - **Plugin compatibility is decided jointly by the host and the plugin**: the marketplace checks known host capabilities, carriers and dependency differences, but cannot guarantee every third-party plugin installs or runs on all DSH versions.
 - **Remote connection depends on the peer plugin and the network**: the corresponding remote plugin must be installed and enabled on the computer; proxy mode requires the phone to reach the peer address, and direct mode supports HTTPS only. Login, Cookie and download behavior may differ across plugins.
 - **iroh transport is not supported yet**: iroh addresses of saya-ch / dsh-mobile are explicitly rejected; please use LAN or ordinary HTTPS modes such as Cloudflare instead.
 - **Remote downloads have origin restrictions**: only same-origin or approved file CDNs are handed to the downloader; other cross-origin downloads may still be handled by the page or the system.
-- **LAN access requires the same subnet and the key**: the phone and the computer must be on the same LAN, DSH must be ready, and the current access key must be held; after a key reset, old links and old sessions become invalid.
-- **Gecko static content scripts have platform differences on a few new systems**: the login, external-link, configuration-file and navigation critical paths that currently need bridging already use native events, the extension state bridge or runtime links; any future feature that injects into the page main world will still need revalidation.
-- **Back up before upgrading to an Alpha**: after upgrading from a stable RC to a DSH Alpha, falling back to the RC may cause conversation-data compatibility issues.
 
+## Notes
+
+- **The two APKs can overwrite each other**: the System WebView and Gecko builds share a package name and signature and can overwrite each other; installing the other build does not wipe Debian, the sandbox, user-data or created workspaces.
+- **Developer mode is an advanced capability**: following the principle of leaving the choice between safety and freedom to the user, Full Shizuku / ADB / Root bypass the Pilot approval system once enabled. Users should understand the risks of wireless debugging, external-device access and Root commands and bear the consequences of their own operations. `su`, wireless debugging, hiding and authorization behavior can differ across ROMs.
+- **Protected apps have explicit exemptions**: the Full Shizuku / ADB / root channels are not restricted by the list; it protects the assistant's regular controlled paths and is not system-level isolation.
+- **Back up before upgrading to an Alpha**: DSH versions in DSHBox can be freely upgraded, replaced and rolled back, but after upgrading from RC to Alpha, rolling back to RC may cause data-compatibility or plugin-conflict issues; use RC versions whenever possible.
 
 ## Build from source
 
@@ -381,6 +402,19 @@ Note: the Release page also ships a packaged full runtime bundle with each versi
 - **QQ group**: 2163082322
 - **Bilibili account**: search for “文大师啵啵”
 - **Issue reports**: [GitHub Issues](https://github.com/WSK-build/DSHBox/issues)
+- **Note**: for upstream DSH and DSH-related third-party plugin issues, please report them to the relevant community. DSHBox mainly builds an adapted mobile runtime and related infrastructure for them.
+
+## Future direction
+
+Following DSH's philosophy that everything is a plugin, we will gradually adjust the architecture so that DSH itself becomes a replaceable plugin; the agent core will no longer be limited to DSH, giving users more choices.
+
+DSH is still in an early stage, and its plugin system can be unstable and crash-prone; users have to furnish a bare shell themselves, and many may not be used to that experience.
+
+Different users prefer different agents — zcode, codex, pi, opencode and others will all be in scope. We will provide more infrastructure adaptation and choices, perhaps building a platform that makes it easy for more users to try different agents.
+
+The community already has many excellent DSH mobile-adaptation projects such as DSHA and DSH-Go; we will not stop there. DSHBox also provides a wide range of tools such as packaging, compression and export, making it easy for users to export their data and migrate to a platform that suits them.
+
+In the coming versions, we will go through the splitting process and fix various issues, along with upgrades and improvements to the file manager, terminal and browser features and interactions.
 
 ## License
 

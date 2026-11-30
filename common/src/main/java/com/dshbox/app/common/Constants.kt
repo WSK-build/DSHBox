@@ -4,6 +4,16 @@ object Constants {
     const val DSH_DEFAULT_HOST = "127.0.0.1"
     const val DSH_DEFAULT_PORT = 3080
 
+    /**
+     * 本机 DSH 端口自适应的探测区间宽度：可监听端口为
+     * [DSH_DEFAULT_PORT] .. [DSH_DEFAULT_PORT] + [DSH_PROBE_PORT_COUNT] - 1
+     * （当前 3080..3099）。宿主端口探测与 Gecko 状态桥扩展的 origin 区间
+     * （manifest match 规则、background/content 脚本、构建期页面兼容配置）
+     * 都以这一常量为唯一宽度来源——任何一侧独改宽度都会出现「宿主挪了端口、
+     * 桥不认」或反之的链路断裂。
+     */
+    const val DSH_PROBE_PORT_COUNT = 20
+
     /** WebView loads the DSH loopback URL. Both localhost and 127.0.0.1 are allowed by NSC. */
     const val DSH_BASE_URL = "http://$DSH_DEFAULT_HOST:$DSH_DEFAULT_PORT"
 

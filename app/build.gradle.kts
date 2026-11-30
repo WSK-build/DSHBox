@@ -48,8 +48,8 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         minSdk = 29
         targetSdk = 36
         // 多语言版本：联合国六语 + 语言选择器 + 硬编码清零 + 布局恒 LTR + i18n 门禁。
-        versionCode = 14
-        versionName = "1.5.5"
+        versionCode = 15
+        versionName = "1.5.6"
         buildConfigField("String", "DSH_GECKOVIEW_VERSION", "\"${libs.versions.geckoview.get()}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -127,6 +127,7 @@ dependencies {
     implementation(project(":browser:browser-bridge"))
     implementation(project(":bridge"))
     implementation(project(":sandbox-manager"))
+    implementation(project(":agent-api-connectors:dsh-api-connector"))
     implementation(project(":terminal-session"))
     implementation(project(":terminal-view"))
     implementation(project(":plugin-manager"))

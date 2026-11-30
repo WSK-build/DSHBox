@@ -71,6 +71,36 @@ class ElevationDirs(private val filesDir: File) {
     fun rootSecretFile(): File = File(privateDir, ElevationPaths.FILE_ROOT_SECRET)
 
     /**
+     * Root 通道的"用户已开启"标记文件（宿主私有，guest 不可见）。
+     *
+     * 写入方是宿主的 startRoot（全部成功才写）与 stopRoot（显式关闭即删）；
+     * 读取方是进程启动时的自动恢复流程。存在即开启。
+     */
+    fun rootEnabledMarkerFile(): File = File(privateDir, ElevationPaths.FILE_ROOT_ENABLED)
+
+    /** Root 开启标记是否在位。 */
+    fun hasRootEnabledMarker(): Boolean = rootEnabledMarkerFile().isFile
+
+    /**
+     * 写入 Root 开启标记。
+     *
+     * 与 [writeState] 对称：内容只是给"直接查看目录"的人看的说明，
+     * 判定依据是**文件存在性**（[hasRootEnabledMarker]），与内容无关。
+     */
+    fun writeRootEnabledMarker() {
+        ensureLayout()
+        rootEnabledMarkerFile().writeText("enabled")
+    }
+
+    /** 删除 Root 开启标记（用户显式关闭时调用；启动失败不删，留给下次重试）。 */
+    fun clearRootEnabledMarker() {
+        rootEnabledMarkerFile().delete()
+    }
+
+    /** ADB 无线连接目标日志（宿主私有；行式 `ip:port`，由 [developer.access.core.ConnectJournal] 读写）。 */
+    fun adbConnectJournalFile(): File = File(privateDir, ElevationPaths.FILE_ADB_CONNECT_JOURNAL)
+
+    /**
      * 写入 ADB 通道的 wrapper 脚本。
      *
      * 脚本只做三件事，且**必须用 `exec`**：

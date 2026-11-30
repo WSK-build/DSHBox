@@ -12,15 +12,15 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * 启动确认门的代次时序回归（P1-1）与 webserver 覆盖层消费准入（P2-1）：
+ * 启动确认门的代次时序回归与 webserver 覆盖层消费准入：
  *
- * P1-1：addressConfirmed（= dshBaseUrl 非空）必须只认「本轮启动之后解析到
+ * 代次校验：addressConfirmed（= dshBaseUrl 非空）必须只认「本轮启动之后解析到
  * 的值」——输出行由其所属进程起动时的代次快照（lineGeneration）随行校验，
  * 代次不等于当前在役代次的行（旧进程停机窗口里的迟到输出、或启动之前到达
  * 的行）一律丢弃，不得复位/写入地址与 token。
  *
- * P2-1：webserver-port 覆盖层只在端口自适应启用且文件实际存在时才消费；
- * 自适应关闭（gecko）时无论文件是否存在一律不传。
+ * 覆盖层准入：webserver-port 覆盖层只在端口自适应启用且文件实际存在时才消费；
+ * 自适应关闭（测试注入口）时无论文件是否存在一律不传。
  */
 class DefaultSandboxManagerLaunchGateTest {
 
@@ -86,7 +86,7 @@ class DefaultSandboxManagerLaunchGateTest {
         assertEquals("tok-new", manager.dshLaunchToken.value)
     }
 
-    /** P2-1 口径：仅端口自适应启用且文件存在非空时消费覆盖层。 */
+    /** 准入口径：仅端口自适应启用且文件存在非空时消费覆盖层。 */
     @Test
     fun webserverOverlayConsumable_gateFollowsAdaptationAndPresence() {
         // 自适应开 + 文件存在：消费。
@@ -97,8 +97,8 @@ class DefaultSandboxManagerLaunchGateTest {
         assertFalse(
             DefaultSandboxManager.webserverOverlayConsumable(dshPortAdaptationEnabled = true, overlayFileExists = false),
         )
-        // 自适应关（gecko）：无论文件是否存在一律不消费——遗留的非 3080 层不得
-        // 让 gecko 的 DSH 绑到别的端口。
+        // 自适应关闭（测试注入口）：无论文件是否存在均不消费——该分支生产环境
+        // 不触达，本用例仅固定注入 false 时的准入行为。
         assertFalse(
             DefaultSandboxManager.webserverOverlayConsumable(dshPortAdaptationEnabled = false, overlayFileExists = true),
         )
@@ -108,11 +108,11 @@ class DefaultSandboxManagerLaunchGateTest {
     }
 
     /**
-     * 真实文件口径的准入（P2-1）：自适应关闭时 user-data 下的残留映射层（同
-     * applicationId 从 systemWebView 切装 gecko 之后遗留）不进入消费集合。
+     * 真实文件口径的准入：自适应关闭（测试注入口）时 user-data 下的遗留映射层
+     * 不进入消费集合。
      */
     @Test
-    fun webserverOverlayConsumable_withRealFile_underGeckoVariantStaysUnconsumed() {
+    fun webserverOverlayConsumable_withRealFile_underDisabledAdaptationStaysUnconsumed() {
         val userData = tmp.newFolder("user-data")
         val file = DshWebserverOverlay.hostFile(userData)
         file.parentFile.mkdirs()
@@ -123,12 +123,12 @@ class DefaultSandboxManagerLaunchGateTest {
             Charsets.UTF_8,
         )
         assertTrue(file.isFile && file.length() > 0L)
-        // systemWebView（自适应开）：该层进入消费集合（是否真的传入 patch 清单
+        // 自适应开（生产口径）：该层进入消费集合（是否真的传入 patch 清单
         // 由生产 dshOverlayGuestPaths 决定，这里只钉准入口径）。
         assertTrue(
             DefaultSandboxManager.webserverOverlayConsumable(dshPortAdaptationEnabled = true, overlayFileExists = true),
         )
-        // gecko（自适应关）：该层不进入消费集合（宿主侧文件另行清理）。
+        // 自适应关（测试注入口）：该层不进入消费集合（宿主侧文件另行清理）。
         assertFalse(
             DefaultSandboxManager.webserverOverlayConsumable(dshPortAdaptationEnabled = false, overlayFileExists = true),
         )

@@ -13,6 +13,7 @@
     <string name="dev_root_subtitle">تنفيذ الأوامر بصلاحيات root ‏(uid 0)</string>
     <string name="dev_root_subtitle_unrooted">هذا الجهاز غير جذور؛ هذه القناة غير متاحة.</string>
     <string name="dev_root_guidance_unrooted">لم يُعثر على su قابل للتنفيذ على هذا الجهاز. تتطلب قناة Root جهازًا مُروَّتًا (Magisk / KernelSU / APatch وما شابه) ولا يُخفي مدير root الخاص به su عن هذا التطبيق (مثل DenyList أو إخفاء التطبيق في Magisk). بدون root أو بدون تصريح يبقى المفتاح معطّلًا ولا يبدأ المنفّذ؛ وتبقى الإعدادات أدناه قابلة للعرض والضبط المسبق.</string>
+    <string name="dev_root_resume_pending">كان Root مُفعّلًا قبل إعادة التشغيل الأخيرة، ويُستعاد المنفّذ تلقائيًا في الخلفية. إذا بقيت هذه الملاحظة ظاهرة، فتصريح su مرفوض أو غير متاح؛ أوقف المفتاح ثم أعد تشغيله للمحاولة مرة أخرى.</string>
 
     <string name="dev_section_transport">الاتصال</string>
     <string name="dev_transport_unix">مقبس Unix ‏(هذا التطبيق والصندوق الرملي فقط)</string>
