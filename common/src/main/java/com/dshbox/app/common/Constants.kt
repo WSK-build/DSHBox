@@ -104,10 +104,10 @@ object Constants {
     /**
      * guest 内「工具链缓存」挂载点（宿主侧 `SandboxConfig.guestCacheDir` bind 到此）。
      *
-     * 装 `dsh plugin` 用的 pnpm 时，pnpm 的 store 与 corepack 的缓存**默认都往 `$HOME` 写**：
-     * 前者会落进 base 层（Files 页看不见、清理规则也扫不到），后者会落进工作区。
-     * pnpm 包装脚本把 store 指到本挂载点的 `pnpm-store` 子目录、`COREPACK_HOME`
-     * 指到 `corepack` 子目录（内置缓存由 bootstrap 释放至此），见各常量说明。
+     * 装 `dsh plugin` 用的 pnpm 时，pnpm 的 store **默认往 `$HOME` 写**：会落进 base 层
+     * （Files 页看不见、清理规则也扫不到）。pnpm 包装脚本把 store 指到本挂载点的
+     * `pnpm-store` 子目录；随包 pnpm 本体的释放目录也在本挂载点（由 bootstrap
+     * 释放至此），见各常量说明。
      */
     const val DSHBOX_GUEST_CACHE_DIR = "/opt/dshbox-cache"
 
@@ -135,18 +135,20 @@ object Constants {
     /** 国内镜像 npm registry 基址（探测候选；与上游 dsh-market China 区同源，无尾斜杠）。 */
     const val PNPM_CHINA_REGISTRY_BASE = "https://mirrors.cloud.tencent.com/npm"
 
-    /** 内置 corepack 缓存"就绪"标记文件名（内容 = 资产 sha256，用于幂等与版本一致性）。 */
+    /** 随包 pnpm 缓存"就绪"标记文件名（内容 = 资产 sha256，用于幂等与版本一致性）。 */
     const val COREPACK_CACHE_READY_MARKER = ".ready-sha256"
 
     /** APK 内置工具链缓存的资产目录（构建脚本产物入库处）。 */
     const val TOOLCHAIN_CACHE_ASSET_DIR = "toolchain-cache"
 
-    /** 内置 corepack 缓存资产文件名（不含扩展名前缀；.tar.zst + .sha256 成对）。 */
+    /** 内置 pnpm 缓存资产文件名（不含扩展名前缀；.tar.zst + .sha256 成对）。 */
     const val COREPACK_CACHE_ASSET_NAME = "corepack-pnpm-11.1.2.tar.zst"
 
-    /** corepack 缓存目录名（位于工具链缓存挂载点之下）。
+    /** 随包 pnpm 的释放目录名（位于工具链缓存挂载点之下）。
      *  bootstrap 把 APK 内置的 pnpm 缓存释放到宿主侧 `guest-cache/corepack`，
-     *  pnpm 包装脚本以 `COREPACK_HOME` 指向 guest 侧对应路径。 */
+     *  pnpm 包装脚本按 guest 侧同一路径定位 pnpm 入口。
+     *  名称沿用 corepack 的缓存布局（`v1/<name>/<version>` + `lastKnownGood.json`），
+     *  与是否使用 corepack 无关。 */
     const val COREPACK_CACHE_DIR_LEAF = "corepack"
 
     /**

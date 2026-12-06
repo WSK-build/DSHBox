@@ -16,12 +16,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Pure report tests shared with onboarding.
+ * Pure DSH renderer report tests shared by onboarding diagnostics and the settings page.
  *
  * Provider parsing remains useful as fingerprint information, but neither UA
  * nor a complete CSS/JS capability map is allowed to declare a DSH page ready.
  */
-class OnboardingWebviewPageTest {
+class DshRendererReportSemanticsTest {
 
     @Test
     fun providerParsingKeepsActualPackageAndVersion() {

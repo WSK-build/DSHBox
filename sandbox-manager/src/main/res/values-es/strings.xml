@@ -7,12 +7,16 @@
     <string name="bundle_empty">El archivo comprimido no contiene archivos</string>
     <string name="bundle_sandbox_running">El entorno aislado está en ejecución. Deténgalo antes de esta operación.</string>
     <string name="dsh_start_need_node">Importe primero la capa node (Ajustes → Importar el entorno en línea → capa node)</string>
+    <string name="dsh_start_need_dsh">DSH no está instalado. Instale DSH primero (Ajustes → Actualizar DSH → actualización en línea / importación sin conexión).</string>
     <string name="bundle_unsafe_path_rel">El archivo comprimido contiene una ruta ilegal (..); bloqueado: %1$s</string>
     <string name="bundle_unsafe_path_escape">Una ruta del archivo comprimido escapa del directorio de destino; bloqueado: %1$s</string>
     <string name="bundle_no_profile">El paquete del entorno de ejecución carece de runtime-profile.json (no se puede verificar la integridad de la capa; importación rechazada)</string>
     <string name="bundle_no_base_snapshot">El paquete del entorno de ejecución carece de la capa base (la disposición de instantánea necesita un directorio base/; la disposición de archivo de capa necesita &lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_no_base">El paquete del entorno de ejecución carece de la capa base</string>
     <string name="bundle_bad_profile">No se pudo analizar runtime-profile.json</string>
+    <string name="bundle_no_android_side">El paquete del entorno no incluye la capa android-side y la proporcionada por la aplicación no está disponible; importación rechazada</string>
+    <string name="bundle_missing_required_layers">Al paquete del entorno le faltan capas obligatorias: %1$s</string>
+    <string name="bundle_profile_rebuild_failed">No se pudo reconstruir el perfil del entorno tras la importación; el cuerpo del entorno se reemplazó, pero su descripción no coincide con las capas del disco</string>
     <string name="bundle_missing_layer">El paquete del entorno de ejecución carece del archivo de capa %1$s (&lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_sha_sidecar_mismatch">El archivo .sha256 acompañante de la capa %1$s no coincide con runtime-profile.json</string>
     <string name="bundle_sha_mismatch">Falló la verificación SHA-256 de la capa %1$s</string>

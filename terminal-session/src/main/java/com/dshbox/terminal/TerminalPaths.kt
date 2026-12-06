@@ -38,8 +38,8 @@ data class TerminalPaths(
     /**
      * 「工具链缓存」宿主目录，绑定到 guest 的 `/opt/dshbox-cache`。
      *
-     * 装 pnpm（`dsh plugin`）时用：pnpm 的 store 与 corepack 缓存默认都往 `$HOME` 写，
-     * 前者落 base 层（不可见、清理扫不到）、后者落工作区；引到这个挂载点则两者都出工作区。
+     * 装 pnpm（`dsh plugin`）时用：随包 pnpm 本体释放到这里，pnpm 的 store 默认往
+     * `$HOME` 写会落进 base 层（不可见、清理扫不到）；引到这个挂载点则两者都不落进层。
      */
     val guestCacheDir: File? = null,
     /**

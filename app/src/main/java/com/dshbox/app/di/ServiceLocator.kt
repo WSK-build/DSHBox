@@ -53,6 +53,12 @@ object ServiceLocator {
             // 仍按运行期精确 origin 复核，两变体行为一致。
             dshPortAdaptationEnabled = true,
             activeDshInstanceProvider = { instanceRegistry.active.value },
+            // App 内置 android-side 层（第三层）：离线运行环境包只带 base + node，
+            // 缺的那一层由 App 从 APK 资产解出注入导入暂存区。sandbox-manager 不持有
+            // Android Context——这是它取用 APK 资产的唯一接缝。
+            androidSideProvider = {
+                com.dshbox.app.runtime.AndroidSideProvider(context, context.filesDir).stagedLayer()
+            },
         )
         // 设备交互状态（唤醒且亮屏）交给健康循环：休眠期间 guest 会被整体冻结，
         // 端口在听但 HTTP 不应答，此时的探测失败是暂时状态，不该判为 DSH 宕机。

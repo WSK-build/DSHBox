@@ -7,12 +7,16 @@
     <string name="bundle_empty">Архив не содержит файлов</string>
     <string name="bundle_sandbox_running">Песочница запущена. Остановите её перед этой операцией.</string>
     <string name="dsh_start_need_node">Сначала импортируйте слой node (Настройки → Импортировать среду онлайн → слой node)</string>
+    <string name="dsh_start_need_dsh">DSH не установлен. Сначала установите DSH (Настройки → Обновить DSH → онлайн-обновление / офлайн-импорт).</string>
     <string name="bundle_unsafe_path_rel">Архив содержит недопустимый путь (..); заблокировано: %1$s</string>
     <string name="bundle_unsafe_path_escape">Путь архива выходит за пределы целевого каталога; заблокировано: %1$s</string>
     <string name="bundle_no_profile">Пакет среды выполнения не содержит runtime-profile.json (невозможно проверить целостность слоя; импорт отклонён)</string>
     <string name="bundle_no_base_snapshot">Пакет среды выполнения не содержит базовый слой (схема снапшота требует каталог base/; схема слоёного архива требует &lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_no_base">Пакет среды выполнения не содержит базовый слой</string>
     <string name="bundle_bad_profile">Не удалось разобрать runtime-profile.json</string>
+    <string name="bundle_no_android_side">В пакете среды нет слоя android-side, и встроенный в приложение слой недоступен; импорт отклонён</string>
+    <string name="bundle_missing_required_layers">В пакете среды отсутствуют обязательные слои: %1$s</string>
+    <string name="bundle_profile_rebuild_failed">Не удалось пересобрать профиль среды после импорта; тело среды заменено, но его описание не совпадает со слоями на диске</string>
     <string name="bundle_missing_layer">Пакет среды выполнения не содержит архив слоя %1$s (&lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_sha_sidecar_mismatch">Файл .sha256 слоя %1$s не совпадает с runtime-profile.json</string>
     <string name="bundle_sha_mismatch">Проверка SHA-256 слоя %1$s не пройдена</string>

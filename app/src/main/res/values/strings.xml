@@ -87,6 +87,15 @@
     <string name="dsh_update_done_success">✅ DSH updated to %1$s (DSH restarted, or takes effect on next start)</string>
     <string name="dsh_update_downgrade_action">Install anyway</string>
     <string name="dsh_update_downgrade_msg">The selected version (%1$s) is not newer than the installed one — this is a downgrade/reinstall that replaces the current DSH layer (the old layer is still backed up to previous/dsh). Continue?\n\nSource: %2$s</string>
+    <string name="dsh_update_need_node">Install the Node.js layer first.</string>
+    <string name="dsh_update_incompatible">Incompatible</string>
+    <string name="dsh_update_incompatible_title">Compatibility warning</string>
+    <string name="dsh_update_incompatible_msg">The current Node.js version does not declare support for this DSH version.</string>
+    <string name="dsh_update_incompatible_action">Try anyway</string>
+    <string name="dsh_update_downgrade_incompatible_msg">This DSH version is older than the installed one, and the current Node.js version does not declare support for it.</string>
+    <string name="settings_dsh_imported_incompatible_title">DSH imported</string>
+    <string name="settings_dsh_imported_incompatible_msg">The current Node.js version does not declare support for DSH %1$s. You can switch Node.js versions in Settings.</string>
+    <string name="settings_dsh_imported_incompatible_action">OK</string>
     <string name="dsh_update_downgrade_title">Install an older version?</string>
     <string name="dsh_update_elapsed">Elapsed: %1$s</string>
     <string name="dsh_update_install_action">Install</string>
@@ -375,9 +384,9 @@
     <string name="home_metrics_memory">Memory</string>
     <string name="home_metrics_storage">Storage</string>
     <string name="home_update_highlights_title">Update highlights (v%1$s)</string>
-    <string name="home_update_highlights_added">Added:\n1. DSH local API detection and notifications: the floating panel supports session list, current transcript, streamed replies and message sending; new or running sessions are followed automatically, and fast completions can still raise a completion signal; completion notifications and task vibration include a 600-character preview and per-session deduplication;\n2. Floating ball and panel: drag, edge snap, pin, top drag and bottom-right resize; chat and virtual-screen tabs stay visible and the bottom keyboard row supports inline input; virtual-screen preview uses an independent low-frequency JPEG channel, can expand to fill the panel and remains draggable and resizable;\n3. Boot, app auto-start and keep-alive: boot receiver, automatic sandbox and DSH startup after bootstrap, plus keep-screen-on, floating ball and wake-lock switches;\n4. Container files: the system file picker exposes a merged guest /root view for projects, shares and guest home with read and write access;\n5. Settings: General and Permissions and Keep-alive subpages, with unified system-page resolution and app-details fallback.</string>
-    <string name="home_update_highlights_fixed">Fixed:\n1. Gecko no longer pins port 3080; both renderers adapt across 3080..3099, including the status bridge, page compatibility and health checks;\n2. Health checks use the launch token, so other services returning 401/403 on the port are no longer treated as DSH ready;\n3. The fixed gap above the keyboard in System WebView is removed and the page reaches the keyboard top;\n4. Gecko keyboard: GeckoView is resized from the IME inset and the page narrows AppFrame from visualViewport so sidebars and composer follow;\n5. The plugin market matches installed packages by npm name only, fixing false installed results from GitHub short-name collisions;\n6. The wake-lock destroy race is closed so no lock survives service destruction;\n7. Developer mode restores the root marker, ADB server and connection targets after restart, and no longer removes the root CLI unconditionally;\n8. Adapter plugin install failures only roll back the install and no longer hit the uninstall-failure branch.</string>
-    <string name="home_update_highlights_improved">Improved:\n1. Settings now use entry rows on the home page, with detailed settings in subpages and scroll position restored on return;\n2. The file page and container file provider share the SandboxFiles path mapping.</string>
+    <string name="home_update_highlights_added">Added:\n1. Node.js version upgrade and replacement, adapting to the higher Node.js requirements of upstream DSH.</string>
+    <string name="home_update_highlights_fixed">Fixed:\n1. Fixed free DSH version replacement: an older DSH version is no longer overwritten by app startup.</string>
+    <string name="home_update_highlights_improved">Improved:\n1. Improved the first-run setup flow.\n2. Refactored the runtime layout: android-side now ships in the app source; base and node support pipeline-built offline bundles or in-app online assembly.\n3. Moved the DSH layer out of the APK: the APK no longer ships DSH; new users install the latest published version (RC, not alpha) from onboarding, while existing users upgrade or replace it in Settings.</string>
     <string name="home_update_highlights_support">This project is maintained in spare time. If it helps you, consider giving it a Star.</string>
     <string name="home_update_highlights_star">Star on GitHub</string>
     <string name="home_update_highlights_feedback">Send feedback</string>
@@ -628,7 +637,7 @@
     <string name="settings_import_running_msg">Copying and installing the selected package (the official runtime package is about 200MB, allow a few minutes). Do not leave this page or close the app.</string>
     <string name="settings_import_running_title">Importing…</string>
     <string name="settings_import_runtime_confirm_action">Import</string>
-    <string name="settings_import_runtime_confirm_msg">Select a runtime package (.zip or .tar.gz / .tar.zst).\n\nIt contains the runtime itself:\n• base (trimmed Debian rootfs)\n• node (Node 24.19.0)\n• android-side (proot/shmem/loader)\n• runtime-profile.json\n(DSH is NOT included; the DSH layer is not replaced.)\n\nImport resets and replaces the virtual system runtime (base/node/android-side) and may cause data loss inside the sandbox; the DSH layer (runtime-current/dsh) and user-data/.dsh are not affected. Continue?</string>
+    <string name="settings_import_runtime_confirm_msg">Select a runtime package (.zip or .tar.gz / .tar.zst).\n\nThe package provides:\n• base (trimmed Debian rootfs)\n• node (Node.js; the version is the one shipped in the package)\n• runtime-profile.json\nThe android-side layer (proot/shmem/loader) is NOT in the package; the app supplies its own built-in copy.\n(DSH is NOT included; the DSH layer is not replaced.)\n\nImport resets and replaces the virtual system runtime (base/node, plus the app-provided android-side) and may cause data loss inside the sandbox; the DSH layer (runtime-current/dsh) and user-data/.dsh are not affected. Continue?</string>
     <string name="settings_import_runtime_confirm_title">Import runtime package</string>
     <string name="settings_import_update">Import runtime package (offline)</string>
     <string name="settings_language">Language</string>
@@ -645,6 +654,24 @@
     <string name="settings_section_general">General settings</string>
     <string name="settings_section_dsh">DSH</string>
     <string name="settings_section_permissions">Permissions</string>
+    <string name="settings_node_title">Node.js</string>
+    <string name="settings_node_version_unknown">Unknown</string>
+    <string name="node_tag_recommended">Recommended</string>
+    <string name="node_tag_compatible">Compatible</string>
+    <string name="node_tag_legacy">Legacy</string>
+    <string name="node_tag_current">Current</string>
+    <string name="node_tag_incompatible">Incompatible</string>
+    <string name="node_upgrade_notice_title">Lower Node.js version detected</string>
+    <string name="node_upgrade_notice_msg">The installed version is %1$s. Upgrading is recommended.</string>
+    <string name="node_upgrade_notice_later">Not now</string>
+    <string name="node_upgrade_notice_go">Upgrade</string>
+    <string name="node_base_update_title">Debian base update required</string>
+    <string name="node_base_update_msg">Node.js %1$s needs a system library that is missing from the current Debian base. Update the Linux (slim Debian) layer first, then install this Node.js version.</string>
+    <string name="node_base_update_go">Update Debian layer</string>
+    <string name="node_base_update_later">Not now</string>
+    <string name="node_confirm_legacy_msg">This legacy version is for rollback only and may carry security risks.</string>
+    <string name="node_confirm_incompatible_msg">The current DSH version does not declare support for this Node.js version.</string>
+    <string name="node_confirm_legacy_incompatible_msg">This legacy version is for rollback only, and the current DSH version does not declare support for this Node.js version.</string>
     <string name="settings_section_sandbox">Sandbox</string>
     <string name="settings_section_feedback">Feedback</string>
     <string name="settings_feedback_star">Star us on GitHub</string>
@@ -779,7 +806,7 @@
     <string name="online_layer_status_hint">Tap to check again</string>
     <!-- Second confirm for users who already have the layer (same dialog template as the offline runtime import) -->
     <string name="online_reinstall_title">Re-fetch and install</string>
-    <string name="online_reinstall_debian_msg">Installing Debian resets the base layer of the current runtime, but your workspace data and .dsh data are protected.</string>
+    <string name="online_reinstall_debian_msg">Installing Debian resets the base layer of the current runtime. Your data in the workspace (/projects), shared area (/share), and .dsh is protected. Back up any other user data inside the sandbox.</string>
     <string name="online_reinstall_node_msg">Installing node resets the node layer of the current runtime, but your workspace data and .dsh data are protected.</string>
     <string name="online_reinstall_action">Install</string>
     <string name="online_import_cancel">Cancel</string>
@@ -815,12 +842,15 @@
     <string name="online_err_cancelled">Import cancelled</string>
 
 <string name="online_hub_debian">Import Linux (slim Debian) layer</string>
-<string name="online_hub_debian_desc">Probe mirrors, assemble the trimmed Debian base on this device, then install the bundled DSH baseline.</string>
+<string name="online_hub_debian_desc">Probe mirrors and assemble the trimmed Debian base on this device.</string>
 <string name="online_hub_node">Import node layer</string>
 <string name="online_hub_node_desc">Download and assemble the Node.js runtime layer; the Linux layer must be imported first.</string>
 <string name="online_source_no_target">Reachable, required content missing</string>
 <string name="online_node_intro">Downloads the Node.js runtime layer from mirrors and installs it. The Linux (slim Debian) layer must be imported first.</string>
 
+    <string name="home_dsh_not_installed">DSH not installed</string>
+    <string name="home_dsh_missing_hint">The runtime is ready, but the DSH layer is missing. Install DSH to start it.</string>
+    <string name="home_dsh_missing_action">Install DSH</string>
     <string name="home_node_missing">Node.js layer not imported</string>
     <string name="home_node_missing_hint">The Linux layer is ready. Import the Node.js layer to start DSH.</string>
     <string name="home_node_missing_action">Import runtime online</string>
@@ -828,7 +858,7 @@
     <!-- First-run setup wizard (onboarding): welcome / Debian layer / Node.js layer / finish -->
     <string name="onboarding_skip">Skip setup</string>
     <string name="onboarding_welcome_title">Welcome to DSHBox</string>
-    <string name="onboarding_welcome_sub">Run DeepSeek Harness locally on your device. No root required, and setup takes only two steps.</string>
+    <string name="onboarding_welcome_sub">Run DeepSeek Harness locally on your device and build a portable AI Agent workspace for mobile.</string>
     <string name="onboarding_feature_local_title">Runs locally</string>
     <string name="onboarding_feature_local_desc">The Debian environment is built inside your device; DSH conversations and files stay on this device.</string>
     <string name="onboarding_feature_privacy_title">No data collection</string>
@@ -839,10 +869,23 @@
     <string name="onboarding_step_eyebrow">Step %1$d of %2$d</string>
     <string name="onboarding_debian_title">Install the Debian runtime layer</string>
     <string name="onboarding_debian_desc">The Debian base layer is fetched from public mirrors and assembled inside the app. It takes a few minutes; keep the device online.</string>
+    <string name="online_node_dsh_start_failed">Node.js was installed, but DSH could not start. If the versions are incompatible, switch back to a compatible Node.js version.</string>
     <string name="onboarding_node_title">Install the Node.js layer</string>
     <string name="onboarding_node_desc">DSH depends on Node.js. This layer is built on top of Debian and takes a few minutes; keep the device online.</string>
     <string name="onboarding_layer_debian">Debian layer</string>
     <string name="onboarding_layer_node">Node.js layer</string>
+    <string name="onboarding_layer_dsh">DSH layer</string>
+    <string name="onboarding_dsh_title">Install DSH</string>
+    <string name="onboarding_dsh_desc">DSH is an independent agent layer. It will be installed from an npm source using the latest upstream RC version (alpha versions are excluded).</string>
+    <string name="onboarding_dsh_blocked_title">Node.js layer required first</string>
+    <string name="onboarding_dsh_blocked_text">DSH runs on Node.js. Finish the Node.js layer first, or go back to the previous step.</string>
+    <string name="onboarding_dsh_blocked_action">Back to install</string>
+    <string name="onboarding_dsh_ready">DSH is ready. You can continue.</string>
+    <string name="onboarding_dsh_sources_title">DSH download source</string>
+    <string name="onboarding_dsh_source_no_rc">No RC</string>
+    <string name="onboarding_dsh_source_available">Available</string>
+    <string name="onboarding_dsh_no_rc">No usable RC version was found. Retry or try again later.</string>
+    <string name="onboarding_dsh_start_busy">Another install is already running. Wait for it to finish, then retry.</string>
     <string name="onboarding_state_pending">Pending</string>
     <string name="onboarding_state_installing">Installing…</string>
     <string name="onboarding_state_background">Installing in background…</string>
@@ -875,7 +918,7 @@
     <string name="onboarding_node_blocked_skipped">The Node.js layer is built on top of Debian. Go back and finish it, or continue to the next step.</string>
     <string name="onboarding_node_blocked_action">Back to install</string>
     <string name="onboarding_done_title">Runtime is ready</string>
-    <string name="onboarding_done_sub">The Debian and Node.js layers are installed. Start the sandbox from the home screen.</string>
+    <string name="onboarding_done_sub">The Debian, Node.js and DSH layers are ready. Enter DSHBox to start the sandbox and DSH.</string>
     <string name="onboarding_done_hint1_title">Start the sandbox</string>
     <string name="onboarding_done_hint1_desc">On the home screen, tap Start on the sandbox card.</string>
     <string name="onboarding_done_hint2_title">Start DSH</string>

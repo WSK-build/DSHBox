@@ -32,7 +32,7 @@
        GitHub Pages 给静态资源设了 Cache-Control: max-age=600（10 分钟强缓存），
        查询串变化才会产生新 URL、强制浏览器重新取。否则用户可能拿到
        「新 HTML + 旧 JS/CSS」的组合。 -->
-  <link rel="stylesheet" href="./assets/css/style.css?v=1.5.6">
+  <link rel="stylesheet" href="./assets/css/style.css?v=1.6.0">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -54,7 +54,7 @@
         "applicationCategory": "MobileApplication",
         "applicationSubCategory": "Local and remote AI / LLM assistant",
         "operatingSystem": "Android (ARM64, Android 10+)",
-        "softwareVersion": "1.5.6",
+        "softwareVersion": "1.6.0",
         "inLanguage": ["en", "zh-CN"],
         "description": "Run DeepSeek Harness locally on Android and connect to DSH remotely over LAN or the web, with an AI browser assistant, phone tools, shared folders and a terminal. Guided Debian and Node.js setup, no root or Termux required. 中文：在安卓手机与平板上本地运行 DSH，也可通过扫码或配对链接远程连接 DSH；集成 AI 浏览器助手、手机助手、系统文件共享区与终端，无需 Root 或单独安装 Termux。",
         "featureList": [
@@ -64,7 +64,7 @@
           "Supports Android phones and tablets (ARM64)",
           "No root required",
           "No Termux or other external software required",
-          "Guided Debian and Node.js setup with bundled DSH and PRoot",
+          "Guided Debian, Node.js and DSH setup with PRoot",
           "AI browser automation with element and area feedback",
           "Phone assistant with approval tiers, protected apps and live virtual-display preview",
           "Desktop floating ball with DSH sessions, direct replies, completion notifications and virtual-display preview",
@@ -193,20 +193,20 @@
               <h2 class="whats-new-title" id="whats-new-hero-title">
                 <span class="lang-en">What's new</span><span class="lang-zh">最新版本变化</span>
               </h2>
-              <span class="whats-new-badge" data-release-tag>v1.5.6</span>
+              <span class="whats-new-badge" data-release-tag>v1.6.0</span>
             </div>
             <ul class="whats-new-list" data-release-list>
               <li>
-                <span class="lang-en"><strong>Floating panel &amp; DSH API</strong> — open the desktop floating ball to view sessions, streamed replies and send messages; completion notifications and vibration include a 600-character preview and are deduplicated per session.</span>
-                <span class="lang-zh"><strong>悬浮球面板与 DSH 本机 API</strong> — 桌面悬浮球可展开会话列表、流式回复并直接发送消息；对话结束通知与任务完成震动包含 600 字预览，并按会话去重。</span>
+                <span class="lang-en"><strong>Node.js version upgrade &amp; replacement</strong> — a new mechanism for upgrading and replacing Node.js versions, adapting to the higher Node.js requirements of upstream DSH.</span>
+                <span class="lang-zh"><strong>Node.js 版本升级与替换</strong> — 新增 Node.js 版本升级与替换机制，适配上游 DSH 对 Node.js 版本的更高要求。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Two-level settings &amp; keep-alive</strong> — General and Permissions &amp; keep-alive pages; boot receiver, app auto-start, keep-screen-on and screen-off running controls.</span>
-                <span class="lang-zh"><strong>设置页二级结构与保活</strong> — 通用设置、权限与保活二级页；新增开机接收器、应用自启、前台亮屏与熄屏继续运行。</span>
+                <span class="lang-en"><strong>Runtime layer split</strong> — android-side now lives in the source tree; base and node can be supplied as pipeline-built offline bundles or assembled in-app from online sources.</span>
+                <span class="lang-zh"><strong>运行环境层拆分</strong> — android-side 移入源码；base、node 支持流水线离线包或 App 内在线拉取组装。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Container file access</strong> — the system file picker exposes a merged guest /root view for projects, shared folders and guest home with read/write access.</span>
-                <span class="lang-zh"><strong>容器文件入口</strong> — 系统文件选择器新增 guest /root 合并视图，可浏览和读写 projects、共享区与 guest home。</span>
+                <span class="lang-en"><strong>DSH layer moved out of the APK</strong> — the APK no longer ships DSH; new users install the latest published RC through the guide, existing users upgrade or replace it in Settings.</span>
+                <span class="lang-zh"><strong>DSH 层移出 APK</strong> — APK 不再包含 DSH；新用户引导安装最新发布版本（RC，非 alpha），老用户在设置中自行升级替换。</span>
               </li>
             </ul>
             <a class="whats-new-more" data-release-link
@@ -241,18 +241,18 @@
     <section class="stats" aria-label="Current release facts">
       <div class="container">
         <dl class="stats-strip reveal">
-          <div class="stat" style="--i:0"><dt><span class="lang-en">Version</span><span class="lang-zh">版本</span></dt><dd data-fact="version">v1.5.6</dd></div>
+          <div class="stat" style="--i:0"><dt><span class="lang-en">Version</span><span class="lang-zh">版本</span></dt><dd data-fact="version">v1.6.0</dd></div>
           <div class="stat" style="--i:1">
             <dt><span class="lang-en">APK size</span><span class="lang-zh">APK 大小</span></dt>
             <dd class="stat-apk-sizes">
-              <span><span class="stat-label lang-en">System</span><span class="stat-label lang-zh">系统</span><b data-fact="apkSizeSystem">155.4 MB</b></span>
-              <span><span class="stat-label">Gecko</span><b data-fact="apkSizeGecko">244.4 MB</b></span>
+              <span><span class="stat-label lang-en">System</span><span class="stat-label lang-zh">系统</span><b data-fact="apkSizeSystem">38.6 MB</b></span>
+              <span><span class="stat-label">Gecko</span><b data-fact="apkSizeGecko">127.7 MB</b></span>
             </dd>
           </div>
           <div class="stat" style="--i:2"><dt><span class="lang-en">Runtime setup</span><span class="lang-zh">环境准备</span></dt><dd><span class="lang-en">Guided setup</span><span class="lang-zh">分步安装</span></dd></div>
           <div class="stat" style="--i:3"><dt><span class="lang-en">Android</span><span class="lang-zh">系统要求</span></dt><dd>10+ (ARM64)</dd></div>
-          <div class="stat" style="--i:4"><dt><span class="lang-en">JVM tests</span><span class="lang-zh">JVM 测试项</span></dt><dd data-fact="testCount">4144</dd></div>
-          <div class="stat" style="--i:5"><dt><span class="lang-en">DSH version</span><span class="lang-zh">DSH 版本</span></dt><dd data-fact="dshVersion">0.2.2-rc.2</dd></div>
+          <div class="stat" style="--i:4"><dt><span class="lang-en">JVM tests</span><span class="lang-zh">JVM 测试项</span></dt><dd data-fact="testCount">4559</dd></div>
+          <div class="stat" style="--i:5"><dt><span class="lang-en">DSH version</span><span class="lang-zh">DSH 版本</span></dt><dd data-fact="dshVersion">Latest RC</dd></div>
         </dl>
       </div>
     </section>
@@ -512,7 +512,7 @@
           <div class="req-card reveal" style="--i:1">
             <h3><span class="lang-en">Storage &amp; Network</span><span class="lang-zh">存储与网络</span></h3>
             <ul>
-              <li><span class="lang-en"><span data-fact="apkSizeSystem">155.4 MB</span> for the System WebView version, <span data-fact="apkSizeGecko">244.4 MB</span> for the Embedded Gecko version</span><span class="lang-zh">系统 WebView 版约 <span data-fact="apkSizeSystem">155.4 MB</span>，内置 Gecko 版约 <span data-fact="apkSizeGecko">244.4 MB</span></span></li>
+              <li><span class="lang-en"><span data-fact="apkSizeSystem">38.6 MB</span> for the System WebView version, <span data-fact="apkSizeGecko">127.7 MB</span> for the Embedded Gecko version</span><span class="lang-zh">系统 WebView 版约 <span data-fact="apkSizeSystem">38.6 MB</span>，内置 Gecko 版约 <span data-fact="apkSizeGecko">127.7 MB</span></span></li>
               <li><span class="lang-en">Allow extra storage for Debian, Node.js and your workspace</span><span class="lang-zh">为 Debian、Node.js 与工作区预留充足存储</span></li>
               <li><span class="lang-en">Online mirror setup or offline runtime import</span><span class="lang-zh">支持在线多镜像源安装或离线导入运行环境</span></li>
             </ul>
@@ -522,7 +522,7 @@
             <ul>
               <li><span class="lang-en">Debian user-space via PRoot</span><span class="lang-zh">PRoot 提供的 Debian 用户态</span></li>
               <li><span class="lang-en">Node.js runtime</span><span class="lang-zh">Node.js 运行时</span></li>
-              <li><span class="lang-en">DSH <span data-fact="dshVersion">0.2.2-rc.2</span></span><span class="lang-zh">DSH <span data-fact="dshVersion">0.2.2-rc.2</span></span></li>
+              <li><span class="lang-en">DSH <span data-fact="dshVersion">Latest RC</span>, updated independently of the app</span><span class="lang-zh">DSH <span data-fact="dshVersion">最新 RC</span>，与 App 分离独立升级</span></li>
               <li><span class="lang-en">System WebView or embedded GeckoView, plus a local web server</span><span class="lang-zh">系统 WebView 或内置 GeckoView，配合本地 Web 服务</span></li>
             </ul>
           </div>
@@ -556,7 +556,7 @@
                 <span class="lang-zh">使用手机自带的 WebView 内核渲染。体积更小，需要系统 WebView 版本较新。</span>
               </p>
               <ul class="download-option-meta">
-                <li><span data-fact="apkSizeSystem">155.4 MB</span> · ARM64</li>
+                <li><span data-fact="apkSizeSystem">38.6 MB</span> · ARM64</li>
               </ul>
               <div class="download-actions">
                 <a id="download-apk-system" class="button button-primary button-large" href="https://github.com/WSK-build/DSHBox/releases/latest">
@@ -580,7 +580,7 @@
                 <span class="lang-zh">内置完整 GeckoView 渲染内核，不依赖系统 WebView。体积较大。</span>
               </p>
               <ul class="download-option-meta">
-                <li><span data-fact="apkSizeGecko">244.4 MB</span> · ARM64</li>
+                <li><span data-fact="apkSizeGecko">127.7 MB</span> · ARM64</li>
               </ul>
               <div class="download-actions">
                 <a id="download-apk-gecko" class="button button-primary button-large" href="https://github.com/WSK-build/DSHBox/releases/latest">
@@ -610,29 +610,29 @@
                 <span class="lang-en">What's new in this version</span>
                 <span class="lang-zh">本次版本更新内容</span>
               </h2>
-              <span class="whats-new-badge" data-release-tag>v1.5.6</span>
-              <span class="whats-new-date" data-release-date>2026-11-30</span>
+              <span class="whats-new-badge" data-release-tag>v1.6.0</span>
+              <span class="whats-new-date" data-release-date>2026-12-06</span>
             </div>
             <ul class="whats-new-list" data-release-list>
               <li>
-                <span class="lang-en"><strong>Floating panel &amp; DSH API</strong> — open the desktop floating ball to view sessions, streamed replies and send messages; completion notifications and vibration include a 600-character preview and are deduplicated per session.</span>
-                <span class="lang-zh"><strong>悬浮球面板与 DSH 本机 API</strong> — 桌面悬浮球可展开会话列表、流式回复并直接发送消息；对话结束通知与任务完成震动包含 600 字预览，并按会话去重。</span>
+                <span class="lang-en"><strong>Node.js version upgrade &amp; replacement</strong> — a new mechanism for upgrading and replacing Node.js versions, adapting to the higher Node.js requirements of upstream DSH.</span>
+                <span class="lang-zh"><strong>Node.js 版本升级与替换</strong> — 新增 Node.js 版本升级与替换机制，适配上游 DSH 对 Node.js 版本的更高要求。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Floating controls &amp; virtual-display preview</strong> — drag, edge-snap, pin, top-drag and resize; chat and virtual-display tabs stay available; low-frequency JPEG preview can fill the panel and keeps the previous frame when no new frame is available.</span>
-                <span class="lang-zh"><strong>悬浮球操作与虚拟屏预览</strong> — 支持拖动、贴边、图钉、顶部拖动与缩放；对话和虚拟屏页签常驻；低频 JPEG 预览可填满面板，取不到新帧时保留上一帧。</span>
+                <span class="lang-en"><strong>Improved first-run setup</strong> — the beginner guide walks through the minimal Debian, Node.js and DSH layers step by step, with multi-mirror detection, retry on failure and offline import as a fallback.</span>
+                <span class="lang-zh"><strong>优化新手安装部署引导</strong> — 新手引导分步安装精简 Debian、Node.js 与 DSH 三层，支持多镜像检测、失败重试与离线导入兜底。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Boot, auto-start &amp; keep-alive</strong> — boot receiver, app auto-start, keep-screen-on and screen-off running controls, with combined startup that waits for bootstrap before starting DSH.</span>
-                <span class="lang-zh"><strong>开机、自启与保活</strong> — 新增开机接收器、应用自启、前台亮屏与熄屏继续运行；组合启动等待 bootstrap 完成后再启动 DSH。</span>
+                <span class="lang-en"><strong>Runtime layer split</strong> — android-side now lives in the source tree; base and node can be supplied as pipeline-built offline bundles or assembled in-app from online sources.</span>
+                <span class="lang-zh"><strong>运行环境层拆分</strong> — android-side 移入源码；base、node 支持流水线离线包或 App 内在线拉取组装。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Container file access</strong> — the system file picker exposes a merged guest /root view for projects, shared folders and guest home with read/write access.</span>
-                <span class="lang-zh"><strong>容器文件入口</strong> — 系统文件选择器新增 guest /root 合并视图，可浏览和读写 projects、共享区与 guest home。</span>
+                <span class="lang-en"><strong>DSH layer moved out of the APK</strong> — the APK no longer ships DSH; new users install the latest published RC through the guide, existing users upgrade or replace it in Settings.</span>
+                <span class="lang-zh"><strong>DSH 层移出 APK</strong> — APK 不再包含 DSH；新用户引导安装最新发布版本（RC，非 alpha），老用户在设置中自行升级替换。</span>
               </li>
               <li>
-                <span class="lang-en"><strong>Settings &amp; reliability fixes</strong> — General and Permissions &amp; keep-alive pages; fixes for Gecko port selection, keyboard/sidebar layout, install identity, wake-lock races and developer-mode recovery.</span>
-                <span class="lang-zh"><strong>设置页与可靠性修复</strong> — 通用设置、权限与保活二级页；修复 Gecko 端口选择、键盘与侧栏布局、安装身份、唤醒锁竞态与开发者模式恢复。</span>
+                <span class="lang-en"><strong>Free DSH version replacement fixed</strong> — an older DSH version is no longer overwritten by app startup.</span>
+                <span class="lang-zh"><strong>修复 DSH 版本自由替换</strong> — 旧版本 DSH 不再被 App 启动覆盖。</span>
               </li>
             </ul>
             <a class="whats-new-more" data-release-link
@@ -695,8 +695,8 @@
               <span class="lang-zh">需要单独安装 Termux 吗？</span>
             </summary>
             <p>
-              <span class="lang-en">No. DSHBox includes DSH and PRoot, and guides you through Debian and Node.js installation or offline import. There is no Termux dependency.</span>
-              <span class="lang-zh">不需要。DSHBox 随包提供 DSH 与 PRoot，并引导安装或离线导入 Debian、Node.js，无需依赖 Termux。</span>
+              <span class="lang-en">No. DSHBox provides PRoot and guides you through installing the Debian, Node.js and DSH layers online or by offline import. There is no Termux dependency.</span>
+              <span class="lang-zh">不需要。DSHBox 提供 PRoot，并引导在线安装或离线导入 Debian、Node.js 与 DSH 三层运行环境，无需依赖 Termux。</span>
             </p>
           </details>
           <details class="faq-item reveal" style="--i:3">
@@ -745,8 +745,8 @@
               <span class="lang-zh">如何升级 DSH？</span>
             </summary>
             <p>
-              <span class="lang-en">The bundled version is <span data-fact="dshVersion">0.2.2-rc.2</span>. Use Settings → Update DSH to check online mirrors. Back up before trying Alpha versions: reverting to RC can cause conversation-data incompatibility.</span>
-              <span class="lang-zh">随包版本为 <span data-fact="dshVersion">0.2.2-rc.2</span>，可在设置 → 在线更新 DSH 中选择镜像源升级。体验 Alpha 前请备份，回退 RC 可能出现对话数据兼容问题。</span>
+              <span class="lang-en">DSH is a standalone layer and no longer ships inside the APK; the current version is <span data-fact="dshVersion">the latest RC</span>. Use Settings → DSH version and reset to switch versions from online mirrors (or import a layer package offline). Back up before trying Alpha versions: reverting to RC can cause conversation-data incompatibility.</span>
+              <span class="lang-zh">DSH 是独立层，不再随 APK 分发，当前版本为 <span data-fact="dshVersion">最新 RC</span>。可在设置 → DSH 版本与重置中选择镜像源切换版本（或离线导入层包）。体验 Alpha 前请备份，回退 RC 可能出现对话数据兼容问题。</span>
             </p>
           </details>
           <details class="faq-item reveal" style="--i:8">
@@ -850,6 +850,6 @@
     </div>
   </footer>
 
-  <script src="./assets/js/main.js?v=1.5.6" defer></script>
+  <script src="./assets/js/main.js?v=1.6.0" defer></script>
 </body>
 </html>

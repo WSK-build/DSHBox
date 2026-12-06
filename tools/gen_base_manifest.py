@@ -31,6 +31,8 @@ SEEDS = [
     "coreutils", "util-linux", "procps", "findutils", "grep", "sed", "gawk",
     "diffutils", "tar", "gzip", "bzip2", "xz-utils", "zip", "unzip", "file",
     "less", "python3", "python3-pip", "python3-venv", "locales", "tzdata", "apt-utils",
+    # Node 26 arm64 binaries link libatomic.so.1; not pulled by Depends from the seeds.
+    "libatomic1",
 ]
 # S8 功能自检的关键二进制（与 manifest 一起冻结）。
 SMOKE_BINARIES = [

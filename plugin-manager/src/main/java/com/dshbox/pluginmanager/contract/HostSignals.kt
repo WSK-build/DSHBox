@@ -65,6 +65,18 @@ object HostSignals {
     /** pnpm 不在 PATH。 */
     val PNPM_MISSING = Regex("pnpm not found on PATH", RegexOption.IGNORE_CASE)
 
+    /**
+     * 随包 pnpm 工具链缓存缺失（包装脚本明确报错后以 127 退出）。
+     *
+     * 与 [PNPM_MISSING] / [PNPM_UNUSABLE] 区分：这是我们的资产没释放到位，不是
+     * PATH 问题、也不是权限或分区问题，恢复动作也不同（重开 App 触发重建）。
+     * 必须排在两者之前——包装脚本自己的报错文案里同时含 pnpm 与 exit 127。
+     */
+    val PNPM_TOOLCHAIN_MISSING = Regex(
+        """bundled toolchain cache is missing""",
+        RegexOption.IGNORE_CASE,
+    )
+
     /** 构建脚本被拦，两种写法都要认。 */
     val IGNORED_BUILDS = Regex("""Ignored build scripts:?\s*([^\n]+)""", RegexOption.IGNORE_CASE)
 

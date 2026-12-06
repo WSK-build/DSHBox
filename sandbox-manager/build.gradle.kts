@@ -50,6 +50,11 @@ dependencies {
     // The arm64-v8a .so is packaged via app/src/main/jniLibs (see app build).
     implementation(files("$rootDir/libs/zstd-jni-1.5.7-15-classes.jar"))
     testImplementation(libs.junit)
+    // Android's JVM unit-test jar ships *throwing* org.json stubs, so the profile
+    // parser (RuntimeProfile) cannot parse anything under unit tests. Use the
+    // real implementation for the test classpath only (same pattern as
+    // browser/browser-runtime and plugin-manager).
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }

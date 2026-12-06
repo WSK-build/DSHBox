@@ -140,6 +140,11 @@ fun HomeScreen(
     dshUnresponsive: Boolean,
     runtimeInstalled: Boolean,
     nodeLayerInstalled: Boolean = true,
+    /**
+     * DSH 层是否真正可用（实际入口文件在位）。缺失时首页给「DSH 未安装」兜底卡，
+     * 且 DSH 状态卡的启动/重启不可用——避免把"层没装"误显示成"已停止"。
+     */
+    dshInstalled: Boolean = true,
     bundledRuntimeAvailable: Boolean,
     /**
      * 外部请求的页签落位（远程面板的「打开远程面板」等语义动作）：非空且在
@@ -150,6 +155,11 @@ fun HomeScreen(
     onRequestedTabConsumed: () -> Unit = {},
     onNavigateToSettings: () -> Unit,
     onGetRuntimeOnline: () -> Unit,
+    /**
+     * 「安装 DSH」入口：由宿主（MainScreen）接到设置页的 DSH 更新页
+     * （在线更新 / 离线导入），不新造安装器。
+     */
+    onInstallDsh: () -> Unit = onNavigateToSettings,
     /**
      * 用**外部浏览器**打开 DSH。由宿主（[com.dshbox.app.ui.MainScreen]）实现：
      * URL 必须带 DSH 启动 token，否则外部浏览器会停在鉴权页（它没有 WebView 的
@@ -518,6 +528,40 @@ fun HomeScreen(
                         }
                     }
 
+                    // DSH 层未安装兜底卡：Debian 与 node 都已就绪、但 DSH 层缺失时
+                    // 给出明确指引（DSH 不再随 APK 分发，独立安装）。
+                    // 样式与上面两张缺失卡一致（errorContainer + error 描边）。
+                    if (runtimeInstalled && nodeLayerInstalled && !dshInstalled) {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.home_dsh_not_installed),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                Text(
+                                    text = stringResource(R.string.home_dsh_missing_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                Button(
+                                    shape = MaterialTheme.shapes.medium,
+                                    onClick = onInstallDsh,
+                                ) {
+                                    Text(stringResource(R.string.home_dsh_missing_action))
+                                }
+                            }
+                        }
+                    }
+
                     SandboxStatusCard(
                         sandboxRunning = sandboxRunning,
                         sandboxError = sandboxError,
@@ -531,6 +575,7 @@ fun HomeScreen(
                         dshStarting = dshStarting,
                         dshError = dshError,
                         dshUnresponsive = dshUnresponsive,
+                        dshInstalled = dshInstalled,
                         sandboxRunning = sandboxRunning,
                         uptime = formatDshUptime(dshElapsedSeconds),
                         onStart = {
@@ -851,7 +896,9 @@ private fun RowScope.StatusActionButton(
 /**
  * DSH 卡片的状态文案映射。
  *
- * 分支顺序即优先级：错误、无响应、就绪、启动中、停止。
+ * 分支顺序即优先级：未安装、错误、无响应、就绪、启动中、停止。
+ * 「未安装」优先级最高：DSH 层缺失时，引擎状态（多半是 STOPPED）没有意义——
+ * 显示「DSH 已停止」会让用户以为 DSH 装好了只是没跑起来。
  * 无响应是「尚未确认」的中间态：先提示、并保持重启入口可用，是否重启仍由引擎按
  * 不应答窗口判定，展示层不参与。
  */
@@ -860,7 +907,9 @@ internal fun dshStatusTextRes(
     dshError: Boolean,
     dshUnresponsive: Boolean,
     dshStarting: Boolean,
+    dshInstalled: Boolean = true,
 ): Int = when {
+    !dshInstalled -> R.string.home_dsh_not_installed
     dshError -> R.string.home_dsh_error
     dshUnresponsive -> R.string.home_dsh_unresponsive
     dshReady -> R.string.home_dsh_ready
@@ -881,6 +930,8 @@ private fun DshStatusCard(
     dshStarting: Boolean,
     dshError: Boolean,
     dshUnresponsive: Boolean,
+    /** DSH 层是否真正可用（实际入口文件在位）。未安装时启动/重启不可用。 */
+    dshInstalled: Boolean,
     sandboxRunning: Boolean,
     uptime: String,
     onStart: () -> Unit,
@@ -892,9 +943,13 @@ private fun DshStatusCard(
     onOpenInstanceManager: () -> Unit,
     emergencyActive: Boolean,
 ) {
-    val statusText = stringResource(dshStatusTextRes(dshReady, dshError, dshUnresponsive, dshStarting))
+    val statusText = stringResource(
+        dshStatusTextRes(dshReady, dshError, dshUnresponsive, dshStarting, dshInstalled),
+    )
     // 配色只随 异常 / 无响应 / 就绪 三档走；「启动中」只改文案，圆点与底色同「已停止」。
+    // 未安装按「异常」配色：它同样是用户必须处理的缺失态，不是普通的已停止。
     val statusColor = when {
+        !dshInstalled -> MaterialTheme.colorScheme.error
         dshError -> MaterialTheme.colorScheme.error
         dshUnresponsive -> MaterialTheme.colorScheme.error
         dshReady -> MaterialTheme.colorScheme.primary
@@ -905,6 +960,7 @@ private fun DshStatusCard(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = when {
+            !dshInstalled -> MaterialTheme.colorScheme.errorContainer
             dshError -> MaterialTheme.colorScheme.errorContainer
             dshReady -> MaterialTheme.colorScheme.surface
             else -> MaterialTheme.colorScheme.surfaceVariant
@@ -912,6 +968,7 @@ private fun DshStatusCard(
         border = BorderStroke(
             1.dp,
             when {
+                !dshInstalled -> MaterialTheme.colorScheme.error
                 dshError -> MaterialTheme.colorScheme.error
                 dshReady -> MaterialTheme.colorScheme.outlineVariant
                 else -> MaterialTheme.colorScheme.outlineVariant
@@ -1071,12 +1128,14 @@ private fun DshStatusCard(
                 StatusActionButton(
                     label = stringResource(R.string.action_start),
                     // 启动中不可点：管理器本来就幂等忽略重复启动，这里只是让可用性与真实状态一致。
-                    enabled = sandboxRunning && !dshReady && !dshStarting,
+                    // DSH 层未安装时一律不可点：启动必然被引擎拦下（DSH_LAYER_MISSING），
+                    // 让按钮可点只会得到一条错误提示，用户会以为按钮坏了。
+                    enabled = dshInstalled && sandboxRunning && !dshReady && !dshStarting,
                     onClick = onStart,
                 )
                 StatusActionButton(
                     label = stringResource(R.string.action_restart),
-                    enabled = dshReady || sandboxRunning,
+                    enabled = dshInstalled && (dshReady || sandboxRunning),
                     onClick = onRestart,
                 )
                 StatusActionButton(

@@ -7,12 +7,16 @@
     <string name="bundle_empty">The archive contains no files</string>
     <string name="bundle_sandbox_running">The sandbox is running. Stop it before this operation.</string>
     <string name="dsh_start_need_node">Import the node layer first (Settings - Import runtime online - node layer)</string>
+    <string name="dsh_start_need_dsh">DSH is not installed. Install DSH first (Settings - Update DSH - online update / offline import).</string>
     <string name="bundle_unsafe_path_rel">The archive contains an illegal path (..); blocked: %1$s</string>
     <string name="bundle_unsafe_path_escape">An archive path escapes the target directory; blocked: %1$s</string>
     <string name="bundle_no_profile">The runtime bundle is missing runtime-profile.json (layer integrity cannot be verified; import refused)</string>
     <string name="bundle_no_base_snapshot">The runtime bundle is missing the base layer (snapshot layout needs a base/ directory; layer-archive layout needs &lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_no_base">The runtime bundle is missing the base layer</string>
     <string name="bundle_bad_profile">runtime-profile.json could not be parsed</string>
+    <string name="bundle_no_android_side">The runtime bundle has no android-side layer and the app-provided one is unavailable; import refused</string>
+    <string name="bundle_missing_required_layers">The runtime bundle is missing required layers: %1$s</string>
+    <string name="bundle_profile_rebuild_failed">The runtime profile could not be rebuilt after the import; the runtime body was replaced but its description does not match the layers on disk</string>
     <string name="bundle_missing_layer">The runtime bundle is missing the %1$s layer archive (&lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_sha_sidecar_mismatch">The .sha256 sidecar of layer %1$s disagrees with runtime-profile.json</string>
     <string name="bundle_sha_mismatch">SHA-256 verification failed for layer %1$s</string>

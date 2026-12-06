@@ -48,8 +48,8 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         minSdk = 29
         targetSdk = 36
         // 多语言版本：联合国六语 + 语言选择器 + 硬编码清零 + 布局恒 LTR + i18n 门禁。
-        versionCode = 15
-        versionName = "1.5.6"
+        versionCode = 16
+        versionName = "1.6.0"
         buildConfigField("String", "DSH_GECKOVIEW_VERSION", "\"${libs.versions.geckoview.get()}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -92,10 +92,11 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
     }
     sourceSets {
         getByName("main") {
-            // 运行环境大层（base/node/android-side/dsh）不进入源码仓库，单独放在发布目录
-            // runtime/android-assets（runtime/ 与 dsh/ 子目录），保证打包后仍是 assets/runtime/*
-            // 与 assets/dsh/* 路径。仓库单独 clone 时请先获取 runtime/。
-            assets.directories.add("../../runtime/android-assets")
+            // 运行环境资产全部在源码内维护：app/src/main/assets/runtime 下只有
+            // App 自有的 android-side 薄层（android-side.tar.zst + .sha256），
+            // 已随仓库提交。Debian base / Node.js 大层走在线安装或离线运行环境包，
+            // DSH 层走独立的 npm 在线安装 / 离线导入，三者都不再进 APK，
+            // 因此不再引用源码外的 runtime/android-assets 目录。
         }
     }
     packaging {
@@ -177,6 +178,11 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui)
+    // Android's JVM unit-test jar ships *throwing* org.json stubs, so the
+    // packument parser (DshPackumentEngines) cannot parse anything under unit
+    // tests. Use the real implementation for the test classpath only (same
+    // pattern as browser/browser-runtime and plugin-manager).
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

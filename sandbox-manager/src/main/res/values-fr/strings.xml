@@ -7,12 +7,16 @@
     <string name="bundle_empty">L\'archive ne contient aucun fichier</string>
     <string name="bundle_sandbox_running">Le bac à sable est en cours d\'exécution. Arrêtez-le avant cette opération.</string>
     <string name="dsh_start_need_node">Importez d\'abord la couche node (Paramètres → Importer l\'environnement en ligne → couche node)</string>
+    <string name="dsh_start_need_dsh">DSH n\'est pas installé. Installez DSH d\'abord (Paramètres → Mettre à jour DSH → mise à jour en ligne / import hors ligne).</string>
     <string name="bundle_unsafe_path_rel">L\'archive contient un chemin illégal (..) ; bloqué : %1$s</string>
     <string name="bundle_unsafe_path_escape">Un chemin d\'archive sort du répertoire cible ; bloqué : %1$s</string>
     <string name="bundle_no_profile">Le paquet d\'environnement d\'exécution manque de runtime-profile.json (l\'intégrité de la couche ne peut pas être vérifiée ; importation refusée)</string>
     <string name="bundle_no_base_snapshot">Le paquet d\'environnement d\'exécution manque de la couche base (la disposition snapshot nécessite un répertoire base/ ; la disposition layer-archive nécessite &lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_no_base">Le paquet d\'environnement d\'exécution manque de la couche base</string>
     <string name="bundle_bad_profile">Impossible d\'analyser runtime-profile.json</string>
+    <string name="bundle_no_android_side">Le paquet d\'environnement ne contient pas la couche android-side et celle fournie par l\'application est indisponible ; import refusé</string>
+    <string name="bundle_missing_required_layers">Le paquet d\'environnement ne contient pas les couches requises : %1$s</string>
+    <string name="bundle_profile_rebuild_failed">Impossible de reconstruire le profil d\'environnement après l\'import ; le corps de l\'environnement a été remplacé, mais sa description ne correspond pas aux couches présentes sur le disque</string>
     <string name="bundle_missing_layer">Le paquet d\'environnement d\'exécution manque de l\'archive de couche %1$s (&lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_sha_sidecar_mismatch">Le fichier .sha256 associé de la couche %1$s ne correspond pas à runtime-profile.json</string>
     <string name="bundle_sha_mismatch">Échec de la vérification SHA-256 pour la couche %1$s</string>

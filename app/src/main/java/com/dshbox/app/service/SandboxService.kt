@@ -1227,19 +1227,19 @@ class SandboxService : Service() {
     }
 
     /**
-     * 把 APK 内置的 corepack 缓存（离线可用的 pnpm）释放到「工具链缓存」挂载点。
+     * 把 APK 内置的 pnpm 本体（沿用 corepack 的缓存布局）释放到「工具链缓存」挂载点。
      *
-     * guest 里的 `pnpm` 命令是 Node 自带 corepack 的包装（见 [PNPM_CLI_SHIM]），
-     * corepack 在 `COREPACK_HOME` 下按 `v1/<name>/<version>` 组织缓存。随包只带
-     * corepack 本体、不带任何 pnpm 版本——首次执行 `corepack pnpm` 会联网下载，
-     * 受限网络下首装即失败。这里把构建期 `corepack prepare pnpm@11.1.2 --activate`
-     * 的产物（版本与本树 node 层 corepack 的 LKG 一致，零迁移）释放到位，离线即可命中。
+     * guest 里的 `pnpm` 命令直接执行这里释放出的 pnpm（见 [PNPM_CLI_SHIM]）。缓存按
+     * corepack 的 `v1/<name>/<version>` 布局组织，`lastKnownGood.json` 记录其中的
+     * pnpm 版本；两者一起构成随包资产，包装脚本据此定位入口，不依赖任何写死的版本串。
+     * 这份 pnpm 是独立完整的一份，与当前安装的 Node 版本无关——因此缓存必须先于
+     * 任何 pnpm 调用就位。
      *
      * 幂等：就绪标记内容与资产 SHA-256 一致 → 跳过；缺失或不符 → 重建。
      * 展开前先做**完整性预检**（资产 sha256 对账）并在全量展开**成功后**才写标记，
      * 失败（解析错位、写盘中断）不留标记，下次启动自动重建——不存在"半成品被
-     * 标记锁死"的形态。失败只记录、不抛出——缓存缺席时 corepack 退回联网下载，
-     * 行为不劣于改造前。
+     * 标记锁死"的形态。失败只记录、不抛出：包装脚本会在缓存不可用时明确报错，
+     * 由「重新打开 App 触发重建」收敛。
      */
     private suspend fun provisionCorepackCache() = withContext(Dispatchers.IO) {
         val config = (application as DshApp).container.sandboxConfig
@@ -1251,12 +1251,12 @@ class SandboxService : Service() {
                     Constants.COREPACK_CACHE_ASSET_NAME + ".sha256")
                 .bufferedReader().use { it.readText().trim().substringBefore(' ') }
             if (cacheDir.isDirectory && marker.isFile && marker.readText().trim() == expected) {
-                Log.i(TAG, "bootstrap: corepack cache up to date")
+                Log.i(TAG, "bootstrap: pnpm toolchain cache up to date")
                 return@withContext
             }
             // 就绪标记是**写入时不变量**：写入成功 = 当时装入的内容与资产 sha256
             // 一致。检查时只比对标记字符串，不重哈希目录现内容——guest 侧
-            // （可写 bind）事后篡改/删除 corepack 下文件不会被检测，属接受的
+            // （可写 bind）事后篡改/删除缓存下文件不会被检测，属接受的
             // 设计属性。改代码/换资产都会因
             // 期望值变化而失效，绝不继承旧标记——坏状态不能跨版本固化。
             cacheDir.deleteRecursively()
@@ -1273,20 +1273,20 @@ class SandboxService : Service() {
                 // 完整性预检：落盘的 tarball 必须与登记 sha256 一致，否则不展开。
                 val actual = sha256Of(tarball)
                 if (actual != expected) {
-                    Log.w(TAG, "bootstrap: corepack cache asset sha256 mismatch; corepack will fetch on demand")
+                    Log.w(TAG, "bootstrap: pnpm toolchain cache asset sha256 mismatch; pnpm unavailable until next launch")
                     return@withContext
                 }
                 if (!inflateTarZst(tarball, cacheDir)) {
-                    Log.w(TAG, "bootstrap: corepack cache inflate failed; corepack will fetch on demand")
+                    Log.w(TAG, "bootstrap: pnpm toolchain cache inflate failed; pnpm unavailable until next launch")
                     return@withContext
                 }
                 marker.writeText(expected)
-                Log.i(TAG, "bootstrap: corepack cache provisioned")
+                Log.i(TAG, "bootstrap: pnpm toolchain cache provisioned")
             } finally {
                 staged.deleteRecursively()
             }
         } catch (t: Throwable) {
-            Log.w(TAG, "bootstrap: provision corepack cache failed: ${t.message}")
+            Log.w(TAG, "bootstrap: provision pnpm toolchain cache failed: ${t.message}")
         }
     }
 
@@ -1678,8 +1678,13 @@ class SandboxService : Service() {
     private suspend fun provisionBundledDsh(allowDowngrade: Boolean = false): AppResult<DshUpdateOutcome>? {
         // DshBundler: provision the APK-bundled DSH baseline (assets/dsh/
         // <version>.tar.gz [+ .sha256]) into runtime-current/dsh with version
-        // arbitration (installed-newer wins). No-op when the APK carries no DSH
-        // baseline (e.g. a dev build that ships DSH separately).
+        // arbitration (installed-newer wins).
+        //
+        // DSH 不再随 APK 分发（DSH 层是独立 Agent 层，走 npm 在线安装
+        // 或离线导入），因此发行版 APK 正常**没有** assets/dsh 目录。此时本方法
+        // 返回 null（=「无随包基线，什么都没做」）：既不覆盖已装层，也不写入任何
+        // 版本记录，更不产生"假安装"。随包基线路径保留只为兼容仍带 DSH 资产的
+        // 旧构建产物。
         val assetManager = applicationContext.assets
         val entries = runCatching { assetManager.list("dsh") }.getOrNull() ?: return null
         // zstd baseline (preferred) or a gzip fallback; DshLayer/extractTarGz sniffs
@@ -2027,17 +2032,21 @@ class SandboxService : Service() {
 
         /**
          * `pnpm` 包装脚本。`dsh plugin …` / 插件安装接口都把参数**转发给 pnpm**
-         * （在 profile 目录里装/删插件），而设备上没有全局 pnpm —— 只有 Node 自带的
-         * corepack。这里用 corepack 代跑，注入三件运行环境必需的东西；registry 刻意
+         * （在 profile 目录里装/删插件），而设备上没有全局 pnpm。这里直接执行
+         * `bootstrap` 释放到 `/opt/dshbox-cache/corepack` 的 pnpm 本体（见
+         * [provisionCorepackCache]），并注入三项运行环境必需的东西；registry 刻意
          * 不碰（原因见第 4 节）。
          *
-         * ## 1. COREPACK_HOME → 内置缓存
+         * ## 1. 直接执行缓存里的 pnpm，不经 corepack
          *
-         * `bootstrap` 已把 pnpm 11.1.2 的 corepack 缓存释放到
-         * `/opt/dshbox-cache/corepack`（见 [provisionCorepackCache]）。指过去即
-         * **离线首装可用**，且**版本被钉死在 11.1.2**——不指的话 corepack 会按自己的
-         * LKG 去取，实测取到过 12.x，而 12 在 profile 固定的
-         * `autoInstallPeers: false` 配置下有内存暴涨问题，工作单明确排除。
+         * 缓存布局沿用 corepack 的 `v1/<name>/<version>`，版本以缓存自己的
+         * `lastKnownGood.json` 为准——那是随包资产的组成部分，升级资产时不需要
+         * 再改这里。**不经 corepack**：Node 26 起发行包不再包含 corepack，
+         * 而缓存里这份 pnpm 是独立完整的一份，与 Node 版本无关，各版本 preset
+         * 行为一致。
+         *
+         * 缓存缺失（释放失败/被清理）时明确报错退出，不做降级：降级会退回到
+         * 依赖 Node 发行包内容的路径，正是要消除的差异。
          *
          * ## 2. store 位置：沿用 profile 现有记录，而不是强行换家
          *
@@ -2075,14 +2084,26 @@ class SandboxService : Service() {
          */
         private val PNPM_CLI_SHIM = """
             #!/bin/sh
-            # DSHBox: `pnpm` via Node's bundled corepack (no global pnpm on device).
+            # DSHBox: `pnpm` from the APK-provided toolchain cache (no global pnpm on device).
             #
-            # 1) COREPACK_HOME → 内置 pnpm（离线可用 + 锁 11.1.2）
+            # 1) 直接执行缓存里的 pnpm 本体（离线可用 + 版本由缓存资产决定）
             # 2) store 沿用 profile 现有记录（存量零冲突），无记录才用缓存挂载点
             # 3) 导入方式 copy（Android 上 hardlink/clone 会 EACCES）
             # 4) 不注入 registry：源由 DSH 面板与市场判定面各自决定（见 KDoc）
-            if [ -d /opt/dshbox-cache ]; then
-              export COREPACK_HOME=/opt/dshbox-cache/corepack
+            #
+            # 缓存里没有可用的 pnpm 时明确失败：这条路径不依赖 Node 发行包的内容。
+            PNPM_HOME=/opt/dshbox-cache/corepack
+            PNPM_VERSION=""
+            PNPM_ENTRY=""
+            if [ -f "${'$'}PNPM_HOME/lastKnownGood.json" ]; then
+              PNPM_VERSION=$(sed -n 's/.*"pnpm"[[:space:]]*:[[:space:]]*"\([0-9A-Za-z._-]*\)".*/\1/p' "${'$'}PNPM_HOME/lastKnownGood.json" 2>/dev/null | head -n 1)
+            fi
+            if [ -n "${'$'}PNPM_VERSION" ] && [ -f "${'$'}PNPM_HOME/v1/pnpm/${'$'}PNPM_VERSION/bin/pnpm.mjs" ]; then
+              PNPM_ENTRY="${'$'}PNPM_HOME/v1/pnpm/${'$'}PNPM_VERSION/bin/pnpm.mjs"
+            fi
+            if [ -z "${'$'}PNPM_ENTRY" ]; then
+              echo "pnpm: bundled toolchain cache is missing (expected ${'$'}PNPM_HOME); reopen the app to re-provision it" >&2
+              exit 127
             fi
 
             STORE=""
@@ -2109,7 +2130,7 @@ class SandboxService : Service() {
             export pnpm_config_package_import_method=copy
             mkdir -p "${'$'}STORE" 2>/dev/null || true
 
-            exec /usr/local/bin/corepack pnpm "${'$'}@"
+            exec /usr/local/bin/node "${'$'}PNPM_ENTRY" "${'$'}@"
         """.trimIndent()
 
         /**

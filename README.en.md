@@ -8,7 +8,7 @@
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)](https://github.com/WSK-build/DSHBox/releases/latest)
 [![Architecture](https://img.shields.io/badge/Architecture-ARM64-0091BD?logo=arm&logoColor=white)](https://github.com/WSK-build/DSHBox)
 [![License](https://img.shields.io/github/license/WSK-build/DSHBox)](https://github.com/WSK-build/DSHBox/blob/main/LICENSE)
-[![Build Status](https://github.com/WSK-build/DSHBox/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/WSK-build/DSHBox/actions/workflows/android.yml)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/WSK-build/DSHBox/android.yml?branch=main)](https://github.com/WSK-build/DSHBox/actions/workflows/android.yml)
 [![Download APK](https://img.shields.io/badge/Download-APK-2EA44F?logo=github)](https://github.com/WSK-build/DSHBox/releases/latest)
 [![Community Discussion](https://img.shields.io/badge/DSH-Community%20Discussion-8250DF?logo=github)](https://github.com/deepseek-ai/deepseek-harness/discussions/5801)
 [![Website](https://img.shields.io/badge/Website-Official%20Site-10A37F?logo=github&logoColor=white)](https://wsk-build.github.io/DSHBox/)
@@ -24,9 +24,9 @@
 | System requirements | Android 10+ · ARM64 |
 | Permissions | No root and no Termux for daily use; the Root channel in developer mode is an optional capability |
 | Release builds | **System WebView build**: smaller APK, reuses the phone's system WebView. **Embedded Gecko build**: ships with GeckoView 158 and does not depend on the system WebView |
-| Local execution | Provisions a PRoot + Debian sandbox on the device with bundled Node.js and the DSH `0.2.2-rc.2` runtime layer to run DSH locally |
+| Local execution | Provisions a PRoot + Debian sandbox on the device, fetching the Debian / Node.js runtime layers and the standalone DSH layer in sequence as guided, to run DSH locally |
 | Remote connection | Scan a QR code or paste a pairing link to connect to DSH on the same LAN or the public internet; supports proxy / direct connection with multi-device management and switching |
-| **First-run setup** | Follow the beginner guide to install the two runtime layers, minimal Debian and Node.js, step by step, with multi-mirror detection, retry on failure or offline import |
+| **First-run setup** | Follow the beginner guide to install the three layers — minimal Debian, Node.js and DSH — step by step, with multi-mirror detection, retry on failure or offline import; the DSH layer is separate from the app and can be upgraded or replaced independently |
 | **Which package to choose** | **System WebView build:** when the system WebView is recent and works correctly (or you are able to upgrade the system WebView version), prefer the smaller System WebView package.<br />**Embedded Gecko build:** when the system WebView is old and hard to upgrade due to vendor customization — which can cause blank DSH pages, loading failures, workspace loading errors and other issues — choose the Gecko package.<br />Both APKs share the same package name and signature, can overwrite each other, and keep your data. |
 
 **[Download the System WebView or embedded Gecko build](https://github.com/WSK-build/DSHBox/releases/latest)** → install by overwrite → launch the app → follow the guide to fetch the runtime (online multi-mirror sources, or offline import as before) → open DSH.
@@ -35,14 +35,13 @@
 
 ## What's new
 
-Current version: **v1.5.6** (2026-11-30) — **General settings · Permissions and keep-alive · Floating ball · Several issue fixes.**
+Current version: **v1.6.0** (2026-12-06) — **Runtime layer split · Node.js version upgrade.**
 
-1. The floating-ball panel now connects to the **DSH local API**: it supports the session list, the current session transcript, streamed replies and message sending; new or running sessions are followed automatically, and fast completions can still re-send the completion signal; it adds a “Conversation finished notification” and “Task completion vibration” (600-character preview, deduplicated per session);
-2. **Floating ball and floating panel**: supports dragging, edge snapping with idle edge-collapse, pinning, dragging from the top and bottom-right resizing; the Chat / Virtual display tabs are always present, and the bottom keyboard row supports direct input; virtual-display preview uses an independent low-frequency JPEG channel, can expand to fill the panel, and remains draggable and resizable after expanding;
-3. **Boot, app auto-start and keep-alive**: adds a boot receiver, and automatically starts the sandbox and DSH when the app opens; combined startup waits for bootstrap to complete and then starts the sandbox first and DSH second; adds keep-screen-on, desktop floating ball and continue-running-with-screen-off switches;
-4. **Container file access**: the system file picker now exposes a merged guest /root view, with browsing and read/write access for projects, the shared area and guest home;
-5. **Two-level settings structure**: General settings and Permissions & keep-alive subpages, with unified system-page resolution and an app-details fallback when no candidate page is available;
-6. **Fixes** for Gecko port pinning, false health-check results, the System WebView keyboard gap, the Gecko keyboard sidebar not following the keyboard, the plugin marketplace falsely reporting installed packages, the wake-lock destruction race, developer-mode recovery, and the adapter-plugin rollback direction.
+1. **Node.js version upgrade and replacement**: a new mechanism for upgrading and replacing Node.js versions, adapting to the higher Node.js requirements of upstream DSH;
+2. **First-run setup flow**: improved the first-run setup flow;
+3. **Runtime layer split**: refactored the code structure and split the runtime into layers — android-side now lives in the source tree; base and node can be supplied either as pipeline-built offline bundles or assembled in-app from online sources;
+4. **DSH layer moved out of the APK**: the APK no longer ships DSH; new users install the latest published release (RC, not alpha) through the guide, while existing users upgrade or replace it in Settings;
+5. **Fixed** free DSH version replacement: an older DSH version is no longer overwritten by app startup.
 
 See **[CHANGES.md](CHANGES.md)** for the complete changes in each version.
 
@@ -54,10 +53,10 @@ See **[CHANGES.md](CHANGES.md)** for the complete changes in each version.
 
 #### (1) DeepSeek Harness fully embedded local runtime
 
-- DSH `0.2.2-rc.2` ships inside the APK and the layer content stays pure upstream. On first launch it is provisioned into `runtime-current/dsh` through **version arbitration**; when the layer is replaced, the old layer is backed up once to `previous/dsh`, and user data is never touched.
+- DSH is a standalone agent layer and no longer ships inside the APK with a locked version: new users get the latest upstream RC fetched from an npm source by the guide and provisioned into `runtime-current/dsh`, while existing users can freely upgrade or replace it in Settings; when the layer is replaced, the old layer is backed up once to `previous/dsh`, and user data is never touched.
 - **Runtime hard-link compatibility shim**: Android app-data partitions (FBE/FUSE) reject hard links, while DSH uses `link()` as its primitive for publishing files without overwriting, which breaks session persistence, file tools and attachment publishing. At startup the app replaces `node:fs/promises.link` via `node --import`; when the platform refuses the hard link, it falls back to a content copy that preserves the no-overwrite semantics.
 - **Atomic writer locks**: the same shim intercepts Promise `writeFile` for `wx` lock creation, writes the full PID to a temporary file first, then exclusively creates the `.lock` via `renameat2(RENAME_NOREPLACE)`, eliminating empty locks from forced kills; historical empty locks are recovered only after a kernel write lease (`F_SETLEASE`) confirms no live writer holds the file. Zero DSH source changes.
-- **Zero DSH source changes**: compatibility logic lives in the app, the renderer adapter, bundled extensions and runtime wiring; the bundled DSH layer keeps upstream files and business logic unchanged.
+- **Zero DSH source changes**: compatibility logic lives in the app, the renderer adapter, bundled extensions and runtime wiring; the DSH layer keeps upstream files and business logic unchanged.
 - **Full-screen DSH workspace**: the DSH tab resolves launchToken automatically on the local address, uses a mobile user agent, handles keyboard and visual viewport, and supports pinch-to-zoom; a draggable **DSH in-page floating ball** still provides refresh plus quick switching to Home, Files, Terminal and Browser, and Home keeps the “Browser” and “More” entries.
 
 #### (2) DeepSeek Harness access settings
@@ -169,14 +168,14 @@ Entered from the Home Cordis tab, plugin-related capabilities are managed in one
 
 The marketplace ships with two live data sources: **awesome-dsh-plugin** and **[awesome-dsh-mobile-plugins](https://github.com/WSK-build/awesome-dsh-mobile-plugins)**. The latter is a repository created by DSHBox specifically for the mobile DSH plugin ecosystem; users can submit PRs to help build the ecosystem together.
 
-- **Bundled pnpm 11.1.2**: ships with a Corepack cache and preset probes of the official npm registry and mainland-China mirrors; the pnpm store, registry and Corepack environment use one shared configuration across DSH, the official “Add Plugin” entry, the marketplace and the terminal.
+- **Bundled pnpm 11.1.2**: ships with a toolchain cache and preset probes of the official npm registry and mainland-China mirrors; the pnpm store and registry environment use one shared configuration across DSH, the official “Add Plugin” entry, the marketplace and the terminal. The bundled pnpm is decoupled from the installed Node.js version, so switching Node versions does not affect pnpm availability.
 - **The official “Add Plugin” flow is connected**: entering a package name or link pulls plugin metadata and supports install and uninstall; fixed missing `pnpm`, rejected registry arguments and inconsistent store paths.
 - **Installed states show when they take effect**: entries that need a DSH restart to apply after enabling or disabling show “takes effect after restart”, and non-operable items such as host-denied, incompatible, base-library and the marketplace itself no longer show dead switches.
 - **Compatibility boundary**: the marketplace checks known host-version, carrier and dependency issues in advance, but cannot guarantee every third-party plugin works on every DSH version. Back up before upgrading to an Alpha; falling back from an Alpha to an RC may cause conversation-data compatibility issues.
 
 ### 6. DSH mobile and dual-renderer adaptation
 
-The bundled DSH is upgraded to **0.2.2-rc.2**. The System WebView and Gecko rendering paths share the same DSH page and host logic; adaptation is concentrated in the app, the Renderer Adapter, bundled page-compatibility assets and extensions, with **no modifications to DSH source code or business logic**:
+DSH is a standalone agent layer whose version is decided by the guide or by an online install / offline import from Settings. The System WebView and Gecko rendering paths share the same DSH page and host logic; adaptation is concentrated in the app, the Renderer Adapter, bundled page-compatibility assets and extensions, with **no modifications to DSH source code or business logic**:
 
 | Component | Mobile difference or break point | Handling |
 |---|---|---|
@@ -252,15 +251,19 @@ This floating ball is a persistent entry point on the phone's home screen, disti
 
 ### 10. Settings page
 
-#### (1) DSH version selection, reset and runtime management (DSH versions are freely selectable, never locked)
+#### (1) DSH version selection, reset and runtime management (DSH and Node.js versions are selectable, never locked)
 
 | Feature | Description |
 |---|---|
-| DSH version selection (online) | Probes versions and latency across the npm official / Alibaba / Tencent Cloud / Huawei Cloud mirrors in parallel → pick a mirror and version (downgrades need a second confirmation) → npm in the sandbox pulls the full dependency tree → the layer is swapped and restarted automatically; runs in the background, live logs, cancellable (SIGKILL to the process tree) |
-| Reset & backup management (new in v1.5.3) | Reset the main instance to a fresh state with one tap (automatic backup before reset, or direct delete, with strong confirmation; only instance data is reset, project files are kept); the backup list is sorted by time with readable date names, supporting per-item restore / delete (no "delete all"), with reversible restore that keeps the original backup |
+| DSH version selection (online) | Probes versions and latency across the npm official / Alibaba / Tencent Cloud / Huawei Cloud mirrors in parallel → pick a mirror and version (downgrades need a second confirmation) → npm in the sandbox pulls the full dependency tree → the layer is swapped and restarted automatically; runs in the background, live logs, cancellable (SIGKILL to the process tree). The DSH layer is not distributed in the APK and can be upgraded, replaced and rolled back independently |
+| Node.js version selection (inside the online node import) | Three version presets, collapsed by default and expanded by tapping the title: **26.14.0** (Recommended, the default for new installs) / **24.23.0** (Compatible) / **24.19.0** (Legacy fallback, emergency use only). Switching a preset re-probes the availability of the corresponding sources; the “currently installed” marker and the “incompatible” verdict are shown on the same page, and the source is the actual version inside the layer rather than a configured declaration |
+| Reset & backup management | Reset the main instance to a fresh state with one tap (automatic backup before reset, or direct delete, with strong confirmation; only instance data is reset, project files are kept); the backup list is sorted by time with readable date names, supporting per-item restore / delete (no "delete all"), with reversible restore that keeps the original backup |
 | Update DSH (offline import) | Single-file layer packages `.tar.zst / .tar.gz / .tar / .tgz` (or a zip containing a layer package), staged extraction → shape validation → atomic layer swap, leaving no half-finished artifacts on failure |
-| Install the runtime online | Probes mirrors separately for the **Node layer / minimal Debian layer** (reachability and latency), downloads, verifies GPG signatures, trims and assembles into layers; install as soon as a usable mirror is selected without waiting for all probes (v1.5.3); step-by-step progress, cancellable, with failures categorized by cause (mirror missing packages / verification failure / insufficient space, etc.); any layer can be reset at any time |
+| Install the runtime online | The entry is “Install the runtime package online”, which probes mirrors separately for the **Linux (minimal Debian) layer / Node.js layer** (reachability and latency), downloads, verifies GPG signatures, trims and assembles into layers; install as soon as a usable mirror is selected without waiting for all probes (v1.5.3); step-by-step progress, cancellable, with failures categorized by cause (mirror missing packages / verification failure / insufficient space, etc.); any layer can be reset at any time |
 | Import a runtime package offline | Replaces base / node / android-side as a whole package, with per-layer SHA-256 verification and one `previous/` copy for rollback (see below); since v1.4.0 it is not distributed inside the APK but is still provided separately on the Release page, equivalent to the online path. |
+
+- Missing-library precheck before a Node.js upgrade: if a system library the new version needs is absent from the current Debian layer (for example `libatomic.so.1` for Node 26), installation is stopped at the confirmation step and the user is guided straight to updating the Linux layer, so no environment is installed that cannot start.
+- Users on the legacy Node (24.19.0) get one upgrade prompt per app update (“Not now / Go to upgrade”), and are not prompted again within the same version.
 
 #### (2) Diagnostics and logs
 
@@ -294,16 +297,18 @@ DSH / sandbox / guest command logs can be scrolled, copied and exported; renderi
 
 Four layers are provisioned independently; the PRoot userspace sandbox is isolated from the Android host, and the runtime and user data (`user-data/` → guest `/root/projects`) never write into each other:
 
-| Layer | Contents | Guest mount point |
-|---|---|---|
-| base | Minimal Debian 13 (trixie) rootfs | `/` (rootfs) |
-| node | Node.js 24 (npm / npx / corepack) | `/usr/local` |
-| dsh | DeepSeek Harness `0.2.2-rc.2` (npm package, pure upstream) | `/opt/dshapp/runtime` |
-| android-side | PRoot / loader / shmem (host side) | — |
+| Layer | Contents | Guest mount point | Distribution |
+|---|---|---|---|
+| base | Minimal Debian 13 (trixie) rootfs | `/` (rootfs) | Online assembly / offline bundle |
+| node | Node.js (presets: 26.14.0 / 24.23.0 / 24.19.0, with npm / npx) | `/usr/local` | Online assembly / offline bundle |
+| dsh | DeepSeek Harness (standalone agent layer, version freely selectable) | `/opt/dshapp/runtime` | Online npm install / offline layer package |
+| android-side | PRoot / loader / shmem (host side) | — (host side) | Ships with the APK, maintained in the source tree |
 
 - The sandbox keepalive and DSH are two independent PRoot processes; on shutdown the whole process tree is enumerated via `/proc` and children get SIGKILL first, leaving no orphans and no occupied ports
 - Each layer carries a SHA-256 sentinel; integrity is verified layer by layer at startup, so damage can be identified and layers reinstalled
-- Since v1.4.0, **the `base` and `node` layers are no longer bundled in the APK** (it contains only `dsh` and `android-side`): they are installed through “Install the runtime online” (minimal Debian layer / Node.js layer, multiple selectable mirrors, resettable) or “offline import of the full package”. Online-assembled layers trim unnecessary language packs, documentation and other unrelated components (the “minimal Debian”), for a smaller footprint
+- **The APK carries only the thin `android-side` layer** (host-side PRoot / loader / shmem, about 111 KB, maintained in the source tree): `base` and `node` are assembled on the spot by “Install the runtime package online” or imported from an offline bundle, while `dsh` is a standalone agent layer installed online through the guide or Settings, or imported offline
+- Online-assembled layers trim unnecessary language packs, documentation and other unrelated components (the “minimal Debian”), for a smaller footprint
+- The toolchain cache bundled in the layer (the shipped pnpm) is decoupled from the Node.js version: upgrading or switching Node versions does not affect pnpm availability
 
 ## Interface (five bottom tabs)
 
@@ -325,6 +330,7 @@ Four layers are provisioned independently; the PRoot userspace sandbox is isolat
 - **Remote connection depends on the peer plugin and the network**: the corresponding remote plugin must be installed and enabled on the computer; proxy mode requires the phone to reach the peer address, and direct mode supports HTTPS only. Login, Cookie and download behavior may differ across plugins.
 - **iroh transport is not supported yet**: iroh addresses of saya-ch / dsh-mobile are explicitly rejected; please use LAN or ordinary HTTPS modes such as Cloudflare instead.
 - **Remote downloads have origin restrictions**: only same-origin or approved file CDNs are handed to the downloader; other cross-origin downloads may still be handled by the page or the system.
+- **Node.js versions must satisfy upstream DSH's `engines` requirement**: when they do not, installation shows a confirmation prompt first (never locked, you may still try); when the declaration cannot be parsed it is treated as “unknown” rather than incompatible.
 
 ## Notes
 
@@ -342,7 +348,7 @@ Four layers are provisioned independently; the PRoot userspace sandbox is isolat
 | Gradle | Wrapper 9.5.0 (AGP 9.3.1 · Kotlin/Compose compiler plugin 2.4.20) |
 | Kotlin | Compiler 2.4.20; language/API level pinned to 2.2; JVM target 17 |
 
-> The large runtime layers are **not in this repository**; because of their size, they are published as separate GitHub Release assets instead (see the next section). Obtain `../runtime/` before building.
+> Building needs **no runtime directory outside the source tree**: the thin `android-side` layer is committed at `app/src/main/assets/runtime/`, and the `base` / `node` / `dsh` layers never enter the APK — they are obtained online, from an offline bundle, or installed as a standalone DSH layer.
 
 ```bash
 ./gradlew :app:testDebugUnitTest
@@ -355,15 +361,15 @@ The release archiving step outputs:
 - `apk/dshbox-v<version>-system-release.apk`
 - `apk/dshbox-v<version>-gecko-release.apk`
 
-The archiving script then runs the release contract gate, checking both APKs' DSH compatibility assets, Gecko extension permissions, script hashes, package name and signing.
+`tools/build_apk.sh` verifies after packaging that `assets/runtime/android-side.tar.zst` and its sidecar are present and refuses artifacts that still carry the large `base` / `node` / `dsh` layers; `tools/assemble_release_apks.ps1` then runs the release contract gate while archiving, checking the rendering compatibility assets, script execution order, package name and version, and that both APKs share the same signature.
 
 | Module | Responsibility |
 |---|---|
-| `app` | All UI (the 5 tabs, DSH access settings, viewers, settings / diagnostics / updates pages), both rendering variants, the foreground service, online update orchestration and runtime acquisition |
+| `app` | All UI (the 5 tabs, the beginner guide, DSH access settings, viewers, settings / diagnostics / updates pages), both rendering variants, the foreground service, online update orchestration, online/offline runtime acquisition and DSH layer install |
 | `remote-connection` | Remote connection: device/endpoint profiles, loopback proxy and direct sessions, pairing parsing, QR scanning, the remote panel and session display slots, the downloader |
 | `dsh-renderer` | `api`: the shared rendering contract, navigation authentication and file delivery; `system`: System WebView compatibility and capability probes; `gecko`: GeckoView 158 rendering, extensions, popups and file selection |
-| `sandbox-manager` | Layered runtime provisioning, PRoot process management, DSH layer arbitration and updates, import / verification / cleanup |
-| `common` | Constants, npm mirrors, version comparison, log redaction |
+| `sandbox-manager` | Layered runtime provisioning, PRoot process management, Node layer version read/write, DSH layer arbitration and updates, import / verification / cleanup |
+| `common` | Constants, Node version presets and semver compatibility checks, npm mirrors, version comparison, log redaction |
 | `bridge` | WebView JS Bridge security framework (reserved stub) |
 | `terminal-session` | The terminal session layer (multi-window, PRoot terminal command construction) |
 | `terminal-view` / `terminal-emulator` | Termux terminal libraries (v0.118.0, unmodified) |
@@ -371,31 +377,30 @@ The archiving script then runs the release contract gate, checking both APKs' DS
 | `pilot` (`interlock-relay-core` + `dshbox-adapter` + `developer-access`) | Phone-assistant core and UI adaptation (global tiers, protected apps, Full Shizuku, device status, virtual-display panel); developer-mode ADB, Root, wireless pairing, devices, keys and channel panels |
 | `browser` (`browser-api` / `browser-runtime` / `browser-bridge` / `browser-devtools`) | Browser contracts, the WebView session runtime, sandbox tool bridging and controlled advanced debugging; UI integration lives in app |
 
-Runtime-layer build scripts are in `runtime-bundle/` (each layer's `tar.zst` is built by `build_base.sh` / `build_node.sh` / `build_android_side.sh` on Linux/WSL2); the build manual is `docs/BUILD_RUNBOOK.md` and the preflight script is `tools/pipeline_dryrun.sh`. Note: when building from source, developers must first extract the `android-side` layer from the runtime archive published with a Release and place it at `runtime/android-assets/runtime/android-side.tar.zst` required by the build; otherwise the compiled APK lacks that runtime layer and cannot install the runtime properly.
+Runtime-layer build scripts are in `runtime-bundle/` (each layer's `tar.zst` is built on Linux/WSL2); the build manual is `docs/BUILD_RUNBOOK.md` and the preflight script is `tools/pipeline_dryrun.sh`. The `base` / `node` / `dsh` layers are built by the project pipeline and published separately as Release assets; they do not enter the source repository and do not need to appear in the APK.
 
-Note: the Release page also ships a packaged full runtime bundle with each version (three layers: base / node / android-side, separate from the APK) that can be downloaded and used directly. Since v1.4.0 the APK embeds only the `dsh` and `android-side` layers; `base` and `node` no longer go into the package and are either assembled on the fly by “Install the runtime online” or imported offline from that bundle.
+## Large runtime files
 
-## Large runtime files (not in this repository)
-
-| Path in the distribution | Contents |
+| Location | Contents |
 |---|---|
-| `runtime/android-assets/runtime/android-side.tar.zst` | Host-side PRoot / loader / shmem with a `.sha256` sidecar (**bundled in the APK**) |
-| `runtime/android-assets/dsh/0.2.2-rc.2.tar.zst` | DSH layer + `.sha256` (pure upstream, unpatched; **bundled in the APK**) |
-| `runtime/offline-baseline/{base,node}.tar.zst` | Debian and Node layers, each with a `.sha256` sidecar and `runtime-profile.json`; **not in the APK**, delivered as part of the offline bundle |
-| `runtime/dshapp-runtime-debian-arm64-0.1.0.zip` | The externally delivered full runtime package (for offline import) |
+| `app/src/main/assets/runtime/android-side.tar.zst` | Host-side PRoot / loader / shmem with a `.sha256` sidecar (**committed to the repository, bundled in the APK**) |
+| `app/src/main/assets/runtime-online/` | Manifests and bootstrap templates for assembling the minimal Debian online (package manifest, dpkg skeleton, link map); committed to the repository and bundled in the APK |
+| `app/src/main/assets/toolchain-cache/` | The bundled pnpm toolchain cache (`.tar.zst` + `.sha256`); committed to the repository and bundled in the APK |
+| Release asset: runtime bundle | `base` / `node` layer archives plus sidecars and `runtime-profile.json`, for offline import; **not in the APK** |
+| Release asset: DSH layer package | Single-file DSH layer archive plus sidecar, for offline import; **not in the APK** |
 
-- Inclusion: `app/build.gradle.kts` references the distribution directory via `assets.directories.add("../../runtime/android-assets")`, embedding its contents into `assets/runtime/*` and `assets/dsh/*` at build time
-  - The rule is right in that line: **only files placed in the directories pointed to by `assets.directories.add` get packaged**; once `base` / `node` moved to `runtime/offline-baseline/`, they are no longer bundled. Inspection of the APK matches — it contains only `assets/dsh/*` and `assets/runtime/android-side.tar.zst`
-- Build prerequisite: obtain `runtime/` before `assembleSystemWebViewRelease` / `assembleGeckoRelease`; if the directory is missing, the full runtime cannot be embedded. Since v1.4.0 this prerequisite applies only to the `dsh` and `android-side` layers
+- Inclusion: `app/build.gradle.kts` references only the in-source `app/src/main/assets/` and **no directory outside the source tree**; the APK therefore contains only `assets/runtime/android-side.tar.zst`, `assets/runtime-online/*` and `assets/toolchain-cache/*`
+- Build prerequisite: none. `android-side` is a repository asset; the build script only verifies its sha256 sidecar and never rewrites or deletes it
 - Signing keys (`keystore.properties`, `local.properties`) are not in the repository: use `tools/create_keystore.sh` to create your own development signing; without configuration, release builds fall back to debug signing
 
 ## Offline runtime package import
 
-- Distribution: a single `dshapp-runtime-debian-arm64-0.1.0.zip` file (published on the Release page), selected through the “Import a runtime package offline” option in Settings; coexists with “Install the runtime online”
+- Distribution: a single runtime bundle (published on the Release page), selected through the “Import a runtime package offline” option in Settings; coexists with “Install the runtime online”
+- Contents: the new bundles contain only the `base` / `node` layers, with `android-side` injected from the app's built-in layer; older bundles that carry their own `android-side` remain compatible and that copy wins
 - Layout and formats: an outer zip / tar; layer archives in `.tar.zst / .tar.gz / .tar / .tgz / .bz2 / .xz` (identified by magic bytes), with support for one directory prefix and outer tar containers holding layer archives
 - Verification: per-layer SHA-256 (sidecars cross-checked against `runtime-profile.json`) + Zip-Slip protection; damaged / truncated / encrypted packages return readable errors
 - Replacement: the old layers move into `previous/` (one copy for rollback); the DSH layer and `user-data/.dsh` are never touched
-- Offline DSH updates use the single-file layer package of “Update DSH (offline import)” (e.g. `0.2.2-rc.2.tar.zst`), alongside online updates.
+- Offline DSH updates use the single-file layer package of “Update DSH (offline import)”, alongside online updates
 
 ## User communication and feedback
 

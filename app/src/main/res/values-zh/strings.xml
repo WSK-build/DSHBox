@@ -76,6 +76,15 @@
     <string name="dsh_update_done_success">✅ DSH 已更新到 %1$s（DSH 已自动重启或将在下次启动时生效）</string>
     <string name="dsh_update_downgrade_action">仍要安装</string>
     <string name="dsh_update_downgrade_msg">所选版本（%1$s）不高于当前已安装版本，属于降级/重装，将替换现有 DSH 层（旧层仍会备份到 previous/dsh）。确定继续？\n\n来源：%2$s</string>
+    <string name="dsh_update_need_node">请先安装 Node.js 运行层。</string>
+    <string name="dsh_update_incompatible">不兼容</string>
+    <string name="dsh_update_incompatible_title">兼容性提示</string>
+    <string name="dsh_update_incompatible_msg">当前 Node.js 版本未声明支持该 DSH 版本。</string>
+    <string name="dsh_update_incompatible_action">仍要尝试</string>
+    <string name="dsh_update_downgrade_incompatible_msg">该 DSH 版本比已装版本旧，且当前 Node.js 版本未声明支持它。</string>
+    <string name="settings_dsh_imported_incompatible_title">DSH 已导入</string>
+    <string name="settings_dsh_imported_incompatible_msg">当前 Node.js 版本未声明支持 DSH %1$s；可在设置中切换 Node.js 版本。</string>
+    <string name="settings_dsh_imported_incompatible_action">确定</string>
     <string name="dsh_update_downgrade_title">确认安装较旧版本</string>
     <string name="dsh_update_elapsed">已用时：%1$s</string>
     <string name="dsh_update_install_action">安装</string>
@@ -364,9 +373,9 @@
     <string name="home_metrics_memory">内存</string>
     <string name="home_metrics_storage">存储</string>
     <string name="home_update_highlights_title">版本更新要点（v%1$s）</string>
-    <string name="home_update_highlights_added">新增：\n1. DSH 本机 API 探测与通知：悬浮球面板支持会话列表、当前会话转录、流式回复与发送消息；新会话或运行中的会话自动跟随，快速完成可补发完成信号；新增对话结束通知与任务完成震动（600 字预览，按会话去重）；\n2. 悬浮球与悬浮面板：支持拖动、贴边收边、图钉、顶部拖动、右下角缩放；对话/虚拟屏页签常驻，底部键盘行可直接输入；虚拟屏预览使用独立低频 JPEG 通道，可展开填满面板，展开后仍可拖动和缩放；\n3. 开机、应用自启与保活：新增开机接收器、打开应用自动拉起沙箱与 DSH，组合启动等待 bootstrap 完成后再先起沙箱、后起 DSH；新增前台亮屏、桌面悬浮球、熄屏继续运行开关；\n4. 容器文件入口：系统文件选择器新增 guest /root 合并视图，支持 projects、共享区与 guest home 的浏览和读写；\n5. 设置页二级结构：通用设置、权限与保活二级页，统一系统页解析，候选不可用时回退应用详情页。</string>
-    <string name="home_update_highlights_fixed">修复：\n1. Gecko 版不再固定 3080，两个渲染变体统一在 3080..3099 区间自适应；状态桥、page-compat 与健康检查整链支持区间端口；\n2. 健康检查带 launchToken 探活，端口上的其他服务返回 401/403 时不再被误判为 DSH 就绪；\n3. System WebView 键盘底部的固定空隙已移除，页面高度直接贴键盘顶；\n4. Gecko 键盘弹起后左右侧栏与 composer 不跟随：原生按 IME inset 缩 GeckoView，页面侧按 visualViewport 收窄 AppFrame；\n5. 插件市场安装身份只认 npm 名，不再用 GitHub 短名兜底，修复同名包误判“已安装”；\n6. 唤醒锁销毁竞态收口，服务销毁后不再残留唤醒锁；\n7. 开发者模式恢复：Root 开启标记、ADB server 与连接目标跨重启恢复，启动不再无条件删除 root CLI；\n8. 适配器插件安装失败时只清理半装配文件，不再误走卸载失败分支。</string>
-    <string name="home_update_highlights_improved">优化：\n1. 设置页主页收敛为入口行，二级页承载详细设置，从二级页返回时保留原滚动位置；\n2. 文件页与容器文件入口共用 SandboxFiles 路径映射，避免两份映射逻辑。</string>
+    <string name="home_update_highlights_added">新增：\n1. Node.js 版本升级与替换机制，适配上游 DSH 对 Node.js 版本的更高要求。</string>
+    <string name="home_update_highlights_fixed">修复：\n1. 修复 DSH 版本自由替换：旧版本 DSH 不再被 App 启动覆盖。</string>
+    <string name="home_update_highlights_improved">优化：\n1. 优化新手安装部署引导。\n2. 优化代码结构，拆分运行环境层：android-side 移入源码；base、node 支持流水线离线包或 App 内在线拉取组装。\n3. DSH 层移出 APK：APK 不再包含 DSH；新用户引导安装最新发布版本（RC，非 alpha），老用户在设置中自行升级替换。</string>
     <string name="home_update_highlights_support">开发者业余维护，如果觉得有帮助可以点个 Star 支持。</string>
     <string name="home_update_highlights_star">去 GitHub 点 Star</string>
     <string name="home_update_highlights_feedback">问题反馈/建议</string>
@@ -617,7 +626,7 @@
     <string name="settings_import_running_msg">正在复制并安装所选包（官方运行环境包约 200MB，需要一到几分钟），请勿离开本页或关闭应用。</string>
     <string name="settings_import_running_title">正在导入…</string>
     <string name="settings_import_runtime_confirm_action">确定导入</string>
-    <string name="settings_import_runtime_confirm_msg">请选择一个运行环境包（.zip 或 .tar.gz / .tar.zst）。\n\n它包含运行环境本体：\n• base（Debian 裁剪根文件系统）\n• node（Node 24.19.0）\n• android-side（proot/shmem/loader）\n• runtime-profile.json\n（不含 DSH。DSH 为独立层，不会被替换。）\n\n导入会重置并替换虚拟系统运行环境（base/node/android-side），可能导致沙盒内数据丢失；DSH 层（runtime-current/dsh）与 user-data/.dsh 不受影响。确定继续？</string>
+    <string name="settings_import_runtime_confirm_msg">请选择一个运行环境包（.zip 或 .tar.gz / .tar.zst）。\n\n包内提供：\n• base（Debian 裁剪根文件系统）\n• node（Node.js；版本随包内实际内容）\n• runtime-profile.json\n包内不含 android-side 层（proot/shmem/loader）：该层由 App 内置提供。\n（不含 DSH。DSH 为独立层，不会被替换。）\n\n导入会重置并替换虚拟系统运行环境（base/node，加上 App 内置的 android-side），可能导致沙盒内数据丢失；DSH 层（runtime-current/dsh）与 user-data/.dsh 不受影响。确定继续？</string>
     <string name="settings_import_runtime_confirm_title">离线导入运行环境包</string>
     <string name="settings_import_update">离线导入运行环境包</string>
     <string name="settings_language">语言 / Language</string>
@@ -634,6 +643,24 @@
     <string name="settings_section_general">通用设置</string>
     <string name="settings_section_dsh">DSH</string>
     <string name="settings_section_permissions">权限</string>
+    <string name="settings_node_title">Node.js</string>
+    <string name="settings_node_version_unknown">未知</string>
+    <string name="node_tag_recommended">推荐</string>
+    <string name="node_tag_compatible">兼容</string>
+    <string name="node_tag_legacy">旧版</string>
+    <string name="node_tag_current">当前</string>
+    <string name="node_tag_incompatible">不兼容</string>
+    <string name="node_upgrade_notice_title">检测到你的 Node.js 版本较低</string>
+    <string name="node_upgrade_notice_msg">当前安装的是 %1$s，建议升级。</string>
+    <string name="node_upgrade_notice_later">暂不升级</string>
+    <string name="node_upgrade_notice_go">前往升级</string>
+    <string name="node_base_update_title">需要更新 Debian 基础层</string>
+    <string name="node_base_update_msg">Node.js %1$s 需要当前 Debian 基础层缺少的系统库。请先在线更新 Linux（精简 Debian）层，再安装该 Node.js 版本。</string>
+    <string name="node_base_update_go">去更新 Debian 层</string>
+    <string name="node_base_update_later">暂不升级</string>
+    <string name="node_confirm_legacy_msg">旧版仅用于回退，可能存在安全风险。</string>
+    <string name="node_confirm_incompatible_msg">当前 DSH 版本未声明支持该 Node.js 版本。</string>
+    <string name="node_confirm_legacy_incompatible_msg">旧版仅用于回退，且当前 DSH 版本未声明支持该 Node.js 版本。</string>
     <string name="settings_section_sandbox">沙盒</string>
     <string name="settings_section_feedback">用户反馈</string>
     <string name="settings_feedback_star">在 GitHub 上点个 Star 支持我们</string>
@@ -768,7 +795,7 @@
     <string name="online_layer_status_hint">点击可重新检测</string>
     <!-- 已安装用户点「获取并安装」的二次确认（与离线导入运行环境包弹窗同款样式） -->
     <string name="online_reinstall_title">重新获取并安装</string>
-    <string name="online_reinstall_debian_msg">安装 Debian 会重置当前运行环境的 base 层，但保护工作区用户数据和 .dsh 数据。</string>
+    <string name="online_reinstall_debian_msg">安装 Debian 会重置当前运行环境的基础层，但会保护工作区 /projects、共享区 /share 以及 .dsh 的用户数据；沙箱其他目录下的用户数据请及时备份。</string>
     <string name="online_reinstall_node_msg">安装 node 会重置当前运行环境的 node 层，但保护工作区用户数据和 .dsh 数据。</string>
     <string name="online_reinstall_action">确定安装</string>
     <string name="online_import_cancel">取消</string>
@@ -804,12 +831,15 @@
     <string name="online_err_cancelled">已取消导入</string>
 
 <string name="online_hub_debian">在线导入 Linux（精简 Debian）层</string>
-<string name="online_hub_debian_desc">探测镜像源，在本机组装精简版 Debian 基础层，并装配随包 DSH 基线。</string>
+<string name="online_hub_debian_desc">探测镜像源，在本机组装精简版 Debian 基础层。</string>
 <string name="online_hub_node">在线导入 node 层</string>
 <string name="online_hub_node_desc">下载并装配 Node.js 运行时层；需先完成 Linux（精简 Debian）层的导入。</string>
 <string name="online_source_no_target">可达但缺少所需内容</string>
 <string name="online_node_intro">从镜像源下载 Node.js 运行时层并装配；需先完成 Linux（精简 Debian）层的导入。</string>
 
+    <string name="home_dsh_not_installed">DSH 未安装</string>
+    <string name="home_dsh_missing_hint">运行环境已就绪，但缺少 DSH 层。安装 DSH 后即可启动。</string>
+    <string name="home_dsh_missing_action">安装 DSH</string>
     <string name="home_node_missing">尚未导入 node 层</string>
     <string name="home_node_missing_hint">Linux 层已就绪；还需导入 node 层才能启动 DSH。</string>
     <string name="home_node_missing_action">在线导入运行环境包</string>
@@ -817,7 +847,7 @@
     <!-- 新手引导（首次配置向导）：欢迎 / Debian 层 / Node.js 层 / 结束页 -->
     <string name="onboarding_skip">跳过引导</string>
     <string name="onboarding_welcome_title">欢迎使用 DSHBox</string>
-    <string name="onboarding_welcome_sub">在你的设备上本地运行 DeepSeek Harness。无需 root，全程只需两步配置。</string>
+    <string name="onboarding_welcome_sub">在你的设备上本地运行 DeepSeek Harness，搭建移动端便携 AI Agent 工作台。</string>
     <string name="onboarding_feature_local_title">本地运行</string>
     <string name="onboarding_feature_local_desc">Debian 环境构建在你的设备内部，DSH 的对话与文件都留在本机。</string>
     <string name="onboarding_feature_privacy_title">不采集数据</string>
@@ -828,10 +858,23 @@
     <string name="onboarding_step_eyebrow">第 %1$d 步 · 共 %2$d 步</string>
     <string name="onboarding_debian_title">安装 Debian 运行环境</string>
     <string name="onboarding_debian_desc">从公共镜像源获取 Debian 基础层并构建到应用内部，约需数分钟，请保持网络连接。</string>
+    <string name="online_node_dsh_start_failed">Node.js 已安装，但 DSH 未能启动；如版本不兼容，请切回兼容的 Node.js 版本。</string>
     <string name="onboarding_node_title">安装 Node.js 层</string>
     <string name="onboarding_node_desc">DSH 依赖 Node.js 运行。此层构建在 Debian 之上，约需数分钟，请保持网络连接。</string>
     <string name="onboarding_layer_debian">Debian 层</string>
     <string name="onboarding_layer_node">Node.js 层</string>
+    <string name="onboarding_layer_dsh">DSH 层</string>
+    <string name="onboarding_dsh_title">安装 DSH</string>
+    <string name="onboarding_dsh_desc">DSH 是独立 Agent 层，将从 npm 源获取上游最新 RC 版本（排除 alpha）。</string>
+    <string name="onboarding_dsh_blocked_title">需要先完成 Node.js 层</string>
+    <string name="onboarding_dsh_blocked_text">DSH 依赖 Node.js 运行。请先完成 Node.js 层安装，或返回上一步。</string>
+    <string name="onboarding_dsh_blocked_action">返回安装</string>
+    <string name="onboarding_dsh_ready">DSH 已就绪，可以继续。</string>
+    <string name="onboarding_dsh_sources_title">DSH 下载源</string>
+    <string name="onboarding_dsh_source_no_rc">无 RC</string>
+    <string name="onboarding_dsh_source_available">可用</string>
+    <string name="onboarding_dsh_no_rc">没有找到可用的 RC 版本。请重试或稍后再试。</string>
+    <string name="onboarding_dsh_start_busy">已有另一个安装正在进行。请等待完成后再重试。</string>
     <string name="onboarding_state_pending">待安装</string>
     <string name="onboarding_state_installing">安装中…</string>
     <string name="onboarding_state_background">后台安装中…</string>
@@ -864,7 +907,7 @@
     <string name="onboarding_node_blocked_skipped">Node.js 层构建在 Debian 层之上。你可以返回完成它，或继续下一步。</string>
     <string name="onboarding_node_blocked_action">返回安装</string>
     <string name="onboarding_done_title">运行环境已就绪</string>
-    <string name="onboarding_done_sub">Debian 与 Node.js 层安装完成，请回首页启动沙箱。</string>
+    <string name="onboarding_done_sub">Debian、Node.js 与 DSH 已就绪。你可以进入 DSHBox 启动沙箱与 DSH。</string>
     <string name="onboarding_done_hint1_title">启动沙箱</string>
     <string name="onboarding_done_hint1_desc">回到首页，在沙箱卡片上点击「启动」。</string>
     <string name="onboarding_done_hint2_title">启动 DSH</string>
