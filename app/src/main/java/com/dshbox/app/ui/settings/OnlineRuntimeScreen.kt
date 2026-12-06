@@ -35,8 +35,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,11 +48,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dshbox.app.DshApp
+import java.io.File
 import com.dshbox.app.R
 import com.dshbox.app.common.AppResult
 import com.dshbox.app.common.DebianArchiveSource
 import com.dshbox.app.common.DebianSources
+import com.dshbox.app.common.DshNodeCompatibility
 import com.dshbox.app.common.NodeDistSource
+import com.dshbox.app.common.NodePresets
 import com.dshbox.app.common.NodeSources
 import com.dshbox.app.runtime.OnlineImportState
 import com.dshbox.app.runtime.OnlineSourceProbe
@@ -199,32 +204,132 @@ fun OnlineNodeImportScreen(
     modifier: Modifier = Modifier,
     /** 宿主页签失活时关闭返回接管，避免不可见子页吞掉其它页签的返回键。 */
     backEnabled: Boolean = true,
+    /** 引导用户去在线更新 Linux（精简 Debian）层。 */
+    onOpenDebianUpdate: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val container = (context.applicationContext as DshApp).container
     val manager = container.onlineRuntimeImportManager
+    val sandboxManager = container.sandboxManager
     // 前置防护：Linux 层未导入时本页禁用启动（并常驻提示）——用户无需先点一次才知道。
     // remember：这是文件系统查询，别在每次重组时重查（本页其余查询已统一走 IO）。
     val debianMissing = remember { !manager.isDebianLayerInstalled() }
+    val baseRootfs = remember(container) {
+        File(container.sandboxConfig.runtimeDir, "runtime-current/base")
+    }
+    var showBaseUpdateDialog by remember { mutableStateOf(false) }
+
+    // 目标版本：默认预设（26.14.0）。用户可在页面顶部切换 —— 切换后**重新探测**
+    // 源（probeKey 变化），与已放弃的目标相关的探测结果必须丢弃（探测代次隔离）。
+    var targetVersion by rememberSaveable { mutableStateOf(NodePresets.DEFAULT.version) }
+
+    // 当前安装状态与 DSH 声明的 engines.node（IO 读取，用于「当前」标记与
+    // 「不兼容」判定）。
+    //
+    // 依赖 nodeState 的运行/结果变化：安装成功后层内 marker 变了，header 与
+    // 「当前」标记必须立即跟着更新（只读一次会停在安装前的状态）。
+    val nodeState = manager.nodeState.collectAsState().value
+    var nodeLayerInstalled by remember { mutableStateOf(false) }
+    var installedNodeVersion by remember { mutableStateOf<String?>(null) }
+    var dshEnginesNode by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(nodeState.running, nodeState.result) {
+        val (installed, version, engines) = withContext(Dispatchers.IO) {
+            Triple(
+                runCatching { sandboxManager.isNodeLayerInstalled() }.getOrDefault(false),
+                runCatching { sandboxManager.installedNodeVersion() }.getOrNull(),
+                runCatching { sandboxManager.installedDshEnginesNode() }.getOrNull(),
+            )
+        }
+        nodeLayerInstalled = installed
+        installedNodeVersion = version
+        dshEnginesNode = engines
+    }
+
+    // 旧版 / 不兼容的合并警告：只在点「获取并安装」时随安装确认**一次**弹出，
+    // 不在选择版本行时弹。
+    val selectedPreset = NodePresets.ALL.firstOrNull { it.version == targetVersion }
+    val selectedVerdict = DshNodeCompatibility.check(targetVersion, dshEnginesNode)
+    val confirmWarning = selectedPreset?.let { preset ->
+        when (nodeSwitchConfirm(preset, selectedVerdict)) {
+            NodeSwitchConfirm.NONE -> null
+            NodeSwitchConfirm.LEGACY -> stringResource(R.string.node_confirm_legacy_msg)
+            NodeSwitchConfirm.INCOMPATIBLE -> stringResource(R.string.node_confirm_incompatible_msg)
+            NodeSwitchConfirm.LEGACY_AND_INCOMPATIBLE ->
+                stringResource(R.string.node_confirm_legacy_incompatible_msg)
+        }
+    }
+
     OnlineLayerImportScreen(
         onBack = onBack,
         backEnabled = backEnabled,
         title = stringResource(R.string.online_hub_node),
         intro = stringResource(R.string.online_node_intro),
-        state = manager.nodeState.collectAsState().value,
-        onProbe = { cb -> manager.probeNodeSources(cb) },
+        state = nodeState,
+        onProbe = { cb -> manager.probeNodeSources(targetVersion, cb) },
         sources = NodeSources.ALL,
         urlOf = { it.url },
         nameOf = { it.name.asString(context) },
         noteOf = { it.note.asString(context) },
         onClearResult = manager::clearNodeResult,
         onCancel = manager::cancelNodeImport,
-        onStart = { ordered -> manager.startNodeImport(ordered) },
+        onStart = { ordered -> manager.startNodeImport(ordered, targetVersion) },
+        // 切版本 → 重探（probeKey 变化）。同时清掉上一次目标的结果，避免它的
+        // 成功/失败残留在新目标上。
+        probeKey = targetVersion,
+        headerContent = {
+            NodePresetSelector(
+                selectedVersion = targetVersion,
+                nodeLayerInstalled = nodeLayerInstalled,
+                installedNodeVersion = installedNodeVersion,
+                dshEnginesNode = dshEnginesNode,
+                installing = nodeState.running,
+                onSelectVersion = { version ->
+                    if (version == targetVersion) return@NodePresetSelector
+                    targetVersion = version
+                    manager.clearNodeResult()
+                },
+            )
+        },
+        confirmExtraWarning = confirmWarning,
+        // Node 26 需要 libatomic.so.1；旧 base 没有时先引导更新 Debian 层，
+        // 不进入下载/安装，也不弹第二次确认。
+        onBeforeInstallRequest = {
+            val missing = NodeBaseRequirements.missingLibraries(baseRootfs, targetVersion)
+            if (missing.isEmpty()) {
+                true
+            } else {
+                showBaseUpdateDialog = true
+                false
+            }
+        },
+        // 版本卡已经显示当前状态，不再重复「安装状态」行。
+        showInstallStatusRow = false,
         checkInstalled = manager::isNodeLayerInstalled,
         reinstallMessage = stringResource(R.string.online_reinstall_node_msg),
         blockedReason = if (debianMissing) stringResource(R.string.online_err_need_debian) else null,
         modifier = modifier,
     )
+
+    if (showBaseUpdateDialog) {
+        AlertDialog(
+            onDismissRequest = { showBaseUpdateDialog = false },
+            title = { Text(stringResource(R.string.node_base_update_title)) },
+            text = { Text(stringResource(R.string.node_base_update_msg, targetVersion)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBaseUpdateDialog = false
+                    onOpenDebianUpdate()
+                }) {
+                    Text(stringResource(R.string.node_base_update_go))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBaseUpdateDialog = false }) {
+                    Text(stringResource(R.string.node_base_update_later))
+                }
+            },
+        )
+    }
 }
 
 /** Debian / node 两页共享的探测-选择-导入骨架。 */
@@ -254,11 +359,45 @@ private fun <S> OnlineLayerImportScreen(
     reinstallMessage: String,
     /** 非空时展示前置条件警示并禁用启动（如 node 页在 Linux 层未导入时）。 */
     blockedReason: String? = null,
+    /**
+     * 页面顶部的额外内容（node 页的版本选择器）。
+     *
+     * 渲染位置：intro 说明之下、动作按钮之上。
+     */
+    headerContent: @Composable () -> Unit = {},
+    /**
+     * 探测代次键：变化即重新探测一轮（如切换目标版本）。
+     *
+     * 旧一轮的探测结果必须丢弃 —— 探测代次隔离见 [probeGeneration]。
+     */
+    probeKey: Any? = Unit,
+    /**
+     * 安装确认弹窗里追加的一句警告（error 色）。
+     *
+     * 只在点「获取并安装」时随安装确认**一次**弹出，不在选择版本时弹。
+     */
+    confirmExtraWarning: String? = null,
+    /**
+     * 点「获取并安装」时的前置检查。
+     *
+     * 返回 false 表示调用方已自行弹出引导（如缺 base 系统库），不再进入
+     * 通用安装确认，也不开始下载。
+     */
+    onBeforeInstallRequest: (() -> Boolean)? = null,
+    /**
+     * 是否显示「安装状态」检测行。
+     *
+     * node 页的版本选择器已显示当前状态（当前版本 / 未安装 / 未知），
+     * 再显示一遍是重复信息 —— 故关掉。
+     */
+    showInstallStatusRow: Boolean = true,
     modifier: Modifier = Modifier,
     /** 宿主页签失活时关闭返回接管，避免不可见子页吞掉其它页签的返回键。 */
     backEnabled: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
+    // 上下文：解析 UiText.Res 的本地化文案用（成员函数 asString(context)）。
+    val context = LocalContext.current
 
     val probes = remember { mutableStateMapOf<String, OnlineSourceProbe>() }
     var probing by remember { mutableStateOf(false) }
@@ -266,6 +405,13 @@ private fun <S> OnlineLayerImportScreen(
     // 用户手选标记：一旦手选，自动预选不再覆盖（探测仍在后台刷新列表）。
     var manualSelected by remember { mutableStateOf(false) }
     var confirmStart by remember { mutableStateOf(false) }
+    /**
+     * 探测代次：每次发起新探测自增。
+     *
+     * 仅取消 Job 不够 —— 已放弃的那一轮可能还有**在途的 onEach 回调**会把结果
+     * 写进新列表。回调先比对代次，不匹配就直接丢弃。
+     */
+    var probeGeneration by remember { mutableIntStateOf(0) }
 
     // 安装状态检测口：null = 尚未检完。进入页面查一次；导入开始/结束、用户点行重检时再查。
     // 查询走 IO 线程——isDirectory/isFile 在主线程上做无意义地掉帧。
@@ -304,28 +450,46 @@ private fun <S> OnlineLayerImportScreen(
     // 返回（手势/返回键）一律走 leave()：先清结果与"刚刚更新"标记再退出。
     BackHandler(enabled = backEnabled, onBack = { leave() })
 
+    /**
+     * 发起一轮探测。
+     *
+     * **代次隔离**：每次发起自增 [probeGeneration]，回调先比对代次 —— 不匹配的
+     * 回调直接丢弃。已放弃的那一轮即使还有在途回调，也不会把结果写进新列表。
+     * 仅取消 Job 不够：回调可能已经进了主线程队列。
+     *
+     * 注意**不**用 `probing` 早退：切版本时被放弃的那一轮往往还没结束，用 probing
+     * 早退会让新一轮根本起不来（用户切了版本却拿不到新列表）。
+     */
     fun startProbe() {
-        if (probing || state.running) return
+        if (state.running) return
+        val generation = ++probeGeneration
         probing = true
         probes.clear()
         selectedUrl = null
         manualSelected = false
         scope.launch {
-            onProbe { source, probe ->
-                probes[urlOf(source)] = probe
-                // 预选：延迟最低且含所需内容的可达源；用户手选后不再覆盖。
-                val cur = selectedUrl?.let(probes::get)
-                if (!manualSelected && probe.reachable && probe.hasTarget &&
-                    (cur == null || !cur.hasTarget || probe.latencyMs < cur.latencyMs)
-                ) {
-                    selectedUrl = urlOf(source)
+            try {
+                onProbe { source, probe ->
+                    if (generation != probeGeneration) return@onProbe
+                    probes[urlOf(source)] = probe
+                    // 预选：延迟最低且含所需内容的可达源；用户手选后不再覆盖。
+                    val cur = selectedUrl?.let(probes::get)
+                    if (!manualSelected && probe.reachable && probe.hasTarget &&
+                        (cur == null || !cur.hasTarget || probe.latencyMs < cur.latencyMs)
+                    ) {
+                        selectedUrl = urlOf(source)
+                    }
                 }
+            } finally {
+                if (generation == probeGeneration) probing = false
             }
-            probing = false
         }
     }
 
-    LaunchedEffect(Unit) { startProbe() }
+    // 探测只随 probeKey（目标版本）启停；state.running **不进 key** —— 否则开装
+    // 一开始就把探测取消，剩余源永远停在「探测中」。
+    LaunchedEffect(probeKey) { startProbe() }
+
     // 成功：**停在本页**并打上"刚刚更新"标记（见 justUpdated 的说明）。
     // 不再自动 onBack()；结果也保留在 state 里，直到用户离开时由 [leave] 清理。
     //
@@ -370,6 +534,8 @@ private fun <S> OnlineLayerImportScreen(
         if (state.running || (state.result != null && state.result !is AppResult.Success)) {
             OnlineImportProgressView(state = state, onCancel = onCancel, onBackToList = onClearResult)
         } else {
+            // 页面顶部的额外内容（node 页的版本选择器）。
+            headerContent()
             // 前置条件未满足（如 node 页在 Linux 层未导入时）：常驻警示 + 禁用启动。
             blockedReason?.let {
                 Surface(
@@ -390,6 +556,9 @@ private fun <S> OnlineLayerImportScreen(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = selectedUrl != null && blockedReason == null,
                 onClick = {
+                    // 前置检查不通过时由调用方弹引导（如缺 base 系统库），
+                    // 不进入通用确认、不开始下载。
+                    if (onBeforeInstallRequest?.invoke() == false) return@Button
                     // 语义在点击时定死（见 confirmReinstall 注释）。
                     confirmReinstall = installed == true
                     confirmUrl = selectedUrl
@@ -400,7 +569,33 @@ private fun <S> OnlineLayerImportScreen(
             }
             // 检测口：紧贴「获取并安装」下方。原版界面在已安装状态下与首次安装长得一模一样，
             // 该层现状直接摆在按钮下方：否则用户按下去时无从知道这是一次"重装覆盖"。
-            OnlineInstallStatusRow(installed = installed, justUpdated = justUpdated, onRefresh = { checkTick++ })
+            // node 页的版本选择器已显示当前状态，故不重复这一行。
+            if (showInstallStatusRow) {
+                OnlineInstallStatusRow(
+                    installed = installed,
+                    justUpdated = justUpdated,
+                    onRefresh = { checkTick++ },
+                )
+            }
+            // 「装是装好了，但连带动作失败」的告警：独立于导入成败，result 为 Success
+            // 时也要显示。一句短文本，不堆说明；不禁用任何既有按钮。
+            // 用成员函数 asString(context)（本文件已有 context）——不引 Compose
+            // 扩展，避免与同名成员函数产生解析歧义。
+            val warning = state.warning
+            if (warning != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = warning.asString(context),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
             // 排序展示：有目标内容的可达源按延迟升序在前。
             val byUrl = sources.associateBy(urlOf)
             val orderedUrls = sortProbes(sources.map { urlOf(it) to probes[urlOf(it)] })
@@ -448,7 +643,21 @@ private fun <S> OnlineLayerImportScreen(
                 )
             },
             text = {
-                Text(if (reinstalling) reinstallMessage else stringResource(R.string.online_import_confirm_msg))
+                // 原说明 + 可选的一句警告（旧版 / 不兼容）。**只弹这一个**弹窗 ——
+                // 警告不在选择版本行时单独弹，避免连续两个弹窗。
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (reinstalling) reinstallMessage
+                        else stringResource(R.string.online_import_confirm_msg),
+                    )
+                    confirmExtraWarning?.let { warning ->
+                        Text(
+                            text = warning,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {

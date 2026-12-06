@@ -46,7 +46,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dshbox.app.R
 import com.dshbox.app.common.AppResult
@@ -55,18 +54,18 @@ import com.dshbox.app.runtime.OnlineSourceProbe
 import com.dshbox.app.ui.asString
 import com.dshbox.app.common.R as CommonR
 
-/** 引导 eyebrow 的步进总数：Debian/Node 两层安装 + WebView 检测各占一步（欢迎页与结束页不计数）。 */
+/** 引导 eyebrow 的步进总数：Debian / Node / DSH 三层安装各占一步（欢迎页与结束页不计数）。 */
 internal const val OnboardingTotalSteps = 3
 
 /** 内容列最大宽度：大屏下居中收窄，避免正文行长过宽。 */
 internal val OnboardingContentMaxWidth = 600.dp
 
-/** 步进指示：五个圆点，已完成/当前点按当前步高亮，纯装饰（语义由 eyebrow 文案承担）。 */
+/** 步进指示：按总步数绘制圆点，1-based，当前步及更早的步高亮，纯装饰（语义由 eyebrow 文案承担）。 */
 @Composable
-internal fun OnboardingStepDots(currentIndex: Int) {
+internal fun OnboardingStepDots(currentIndex: Int, total: Int = OnboardingTotalSteps) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        repeat(5) { index ->
-            val active = index <= currentIndex
+        repeat(total) { index ->
+            val active = index <= currentIndex - 1
             Box(
                 modifier = Modifier
                     .size(8.dp)
@@ -103,6 +102,12 @@ internal fun <S> OnboardingInstallPage(
     desc: String,
     debianStatus: OnboardingLayerStatus,
     nodeStatus: OnboardingLayerStatus,
+    /**
+     * DSH 层状态。三层安装页一律展示 Debian/Node/DSH 三张卡（全局统一），
+     * 故本参数由 [OnboardingFlow] 在所有安装页传入；null 时该卡不渲染
+     * （保留给非引导调用方）。
+     */
+    dshStatus: OnboardingLayerStatus? = null,
     activeLayer: OnboardingLayer,
     activeProbing: Boolean,
     onProbingChange: (Boolean) -> Unit,
@@ -144,6 +149,8 @@ internal fun <S> OnboardingInstallPage(
 
     // 进页即探测（阻塞时不探测：源区整体隐藏，探测无意义）。探测协程挂在页的
     // 生命周期上，离开页面自动取消；finally 保证上报的「探测中」不会被取消卡住。
+    // key 刻意**不含** state.running：安装开始不能取消探测，否则剩余源会一直
+    // 停在「探测中」。
     LaunchedEffect(blocked) {
         if (blocked) return@LaunchedEffect
         probes.clear()
@@ -228,25 +235,50 @@ internal fun <S> OnboardingInstallPage(
                     debianStatus = debianStatus,
                     nodeStatus = nodeStatus,
                     activeLayer = activeLayer,
+                    dshStatus = dshStatus,
                 )
 
                 if (blocked) {
                     BlockedCard(text = blockedText.orEmpty(), onAction = onBlockedAction)
                 } else {
-                    SourcesSection(
+                    OnboardingSourceSection(
+                        title = stringResource(R.string.onboarding_sources_title),
                         expanded = expanded,
                         onToggle = { expanded = !expanded },
                         probing = activeProbing || !probeDone,
                         locked = state.running,
                         sourceCount = sources.size,
                         selectedUrl = selectedUrl,
-                        probes = probes,
-                        sources = sources,
-                        urlOf = urlOf,
-                        nameOf = nameOf,
+                        // 在线导入的源模型适配：Debian/Node 的探测结果按设置页同一
+                        // 规则分四档——可达且含所需内容 / 可达但缺内容 / 不可达 / 探测中。
+                        items = sources.map { source ->
+                            val url = urlOf(source)
+                            val probe = probes[url]
+                            val usable = probe?.reachable == true && probe.hasTarget
+                            OnboardingSourceItem(
+                                url = url,
+                                name = nameOf(source),
+                                reachable = probe?.reachable == true,
+                                available = usable,
+                                latencyMs = probe?.latencyMs ?: 0L,
+                                status = when {
+                                    probe == null -> OnboardingSourceStatus.PROBING
+                                    usable -> OnboardingSourceStatus.LATENCY
+                                    probe.reachable -> OnboardingSourceStatus.NO_TARGET
+                                    else -> OnboardingSourceStatus.UNREACHABLE
+                                },
+                            )
+                        },
                         onSelect = { url -> selectedUrl = url },
                     )
                     ProgressSection(state = state)
+                    // 「node 装好了、但 DSH 起不来」的告警：独立于导入成败，
+                    // 即使 result 是 Success 也要显示。asString() 是 @Composable，
+                    // 不能用 ?. 调用，故用显式 if。
+                    val warning = state.warning
+                    if (warning != null) {
+                        InlineWarningCard(text = warning.asString())
+                    }
                     ErrorSection(state = state, onRetry = { retryTick++ })
                 }
             }
@@ -276,12 +308,13 @@ internal fun <S> OnboardingInstallPage(
     }
 }
 
-/** 层叠卡：自上而下 Debian → Node，与安装顺序一致（DSH 随 APK 打包，不参与安装）。 */
+/** 层叠卡：自上而下 Debian → Node → DSH；三个安装页与结束页统一显示三层。 */
 @Composable
-private fun LayerStack(
+internal fun LayerStack(
     debianStatus: OnboardingLayerStatus,
     nodeStatus: OnboardingLayerStatus,
-    activeLayer: OnboardingLayer,
+    activeLayer: OnboardingLayer?,
+    dshStatus: OnboardingLayerStatus? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         LayerCard(
@@ -294,11 +327,18 @@ private fun LayerStack(
             status = nodeStatus,
             active = activeLayer == OnboardingLayer.NODE,
         )
+        if (dshStatus != null) {
+            LayerCard(
+                label = stringResource(R.string.onboarding_layer_dsh),
+                status = dshStatus,
+                active = activeLayer == OnboardingLayer.DSH,
+            )
+        }
     }
 }
 
 @Composable
-private fun LayerCard(label: String, status: OnboardingLayerStatus, active: Boolean) {
+internal fun LayerCard(label: String, status: OnboardingLayerStatus, active: Boolean) {
     val accent = layerAccent(status)
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -356,191 +396,6 @@ private fun layerStateLabel(status: OnboardingLayerStatus, active: Boolean): Str
     OnboardingLayerStatus.DONE -> stringResource(R.string.onboarding_state_ready)
     OnboardingLayerStatus.FAILED -> stringResource(R.string.onboarding_state_failed)
     OnboardingLayerStatus.SKIPPED -> stringResource(R.string.onboarding_state_skipped)
-}
-
-/**
- * 镜像源选择：折叠态一行（标题 + 已选源与延迟 + 箭头），展开态列出全部源，
- * 「含所需内容 → 延迟升序 → 其余」排序，最优源带徽标，不可达置灰不可点。
- * [locked] 为真（本层安装进行中）时全部源行禁用：安装由在途任务按已选源推进，
- * 换源会因早退而不生效，故此处一律锁死并在折叠头 meta 标注。
- */
-@Composable
-private fun <S> SourcesSection(
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    probing: Boolean,
-    locked: Boolean,
-    sourceCount: Int,
-    selectedUrl: String?,
-    probes: Map<String, OnlineSourceProbe>,
-    sources: List<S>,
-    urlOf: (S) -> String,
-    nameOf: (S) -> String,
-    onSelect: (String) -> Unit,
-) {
-    val expandLabel = stringResource(R.string.onboarding_sources_expand)
-    val collapseLabel = stringResource(R.string.onboarding_sources_collapse)
-    val lockedLabel = stringResource(R.string.onboarding_source_locked)
-    val ordered = sources.sortedWith(
-        compareByDescending<S> { probes[urlOf(it)]?.let { p -> p.reachable && p.hasTarget } == true }
-            .thenByDescending { probes[urlOf(it)]?.reachable == true }
-            .thenBy { probes[urlOf(it)]?.latencyMs ?: Long.MAX_VALUE },
-    )
-    val bestUrl = ordered.firstOrNull {
-        probes[urlOf(it)]?.let { p -> p.reachable && p.hasTarget } == true
-    }?.let(urlOf)
-    val selectedProbe = selectedUrl?.let { probes[it] }
-    val metaText = when {
-        probing && selectedUrl == null -> stringResource(R.string.onboarding_sources_probing, sourceCount)
-        selectedUrl == null -> stringResource(R.string.onboarding_sources_none)
-        selectedProbe?.reachable == true -> stringResource(
-            R.string.onboarding_source_selected,
-            nameOf(ordered.first { urlOf(it) == selectedUrl }),
-            selectedProbe.latencyMs,
-        )
-        else -> stringResource(R.string.onboarding_sources_none)
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggle)
-                    .semantics { stateDescription = if (expanded) collapseLabel else expandLabel }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.onboarding_sources_title),
-                    style = MaterialTheme.typography.bodyLarge,
-                    // 固有宽度（fill=false）：标题按内容取宽，剩余空间让给 meta，
-                    // 避免 meta 过长时反压标题折成竖列。
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Text(
-                    // 安装中在已选源文案后缀锁定语，说明此时不可更换（源行同时禁用）。
-                    text = if (locked) "$metaText$lockedLabel" else metaText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    // meta 是可变长文本：占满剩余宽、靠右、单行省略，
-                    // 不与标题争夺宽度。
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(
-                    imageVector = ImageVector.vectorResource(CommonR.drawable.ic_chevron_right),
-                    contentDescription = if (expanded) collapseLabel else expandLabel,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(start = 8.dp)
-                        .rotate(if (expanded) 90f else 0f),
-                )
-            }
-            if (expanded) {
-                for (source in ordered) {
-                    val url = urlOf(source)
-                    SourceRow(
-                        name = nameOf(source),
-                        probe = probes[url],
-                        best = url == bestUrl,
-                        selected = url == selectedUrl,
-                        enabled = !locked,
-                        onSelect = { onSelect(url) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 不可达行置灰显示「不可达」；可达行点选即以该源重开安装。
- * [enabled] 为假（本层安装中）时整行禁用并置灰：点选不会生效，故不给出可点反馈。
- */
-@Composable
-private fun SourceRow(
-    name: String,
-    probe: OnlineSourceProbe?,
-    best: Boolean,
-    selected: Boolean,
-    enabled: Boolean,
-    onSelect: () -> Unit,
-) {
-    val reachable = probe?.reachable == true
-    val selectable = reachable && enabled
-    val accent = when {
-        probe == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        !reachable -> MaterialTheme.colorScheme.error
-        selected -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (selectable) Modifier.clickable(onClick = onSelect) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .border(
-                    width = 2.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape),
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = name,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            modifier = Modifier
-                .weight(1f)
-                .alpha(if (reachable && enabled) 1f else 0.5f),
-        )
-        if (best) {
-            Text(
-                text = stringResource(R.string.onboarding_source_best),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier
-                    .background(
-                        MaterialTheme.colorScheme.secondaryContainer,
-                        MaterialTheme.shapes.small,
-                    )
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-        Text(
-            text = when {
-                probe == null -> stringResource(R.string.online_source_probing)
-                reachable -> stringResource(R.string.onboarding_source_latency, probe.latencyMs)
-                else -> stringResource(R.string.onboarding_source_unreachable)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = accent,
-        )
-    }
 }
 
 /** Node 页前置阻塞卡：Debian 层未就绪时按缺失原因展示对应文案与回退入口。 */
@@ -649,5 +504,27 @@ private fun ErrorSection(state: OnlineImportState, onRetry: () -> Unit) {
                 Text(stringResource(R.string.onboarding_retry))
             }
         }
+    }
+}
+
+/**
+ * 紧凑警示条：一句短文本，不堆说明。
+ *
+ * 用于「装是装好了，但连带动作失败」这类**独立于主结果**的告警
+ * （如 node 装好了、DSH 起不来）。
+ */
+@Composable
+internal fun InlineWarningCard(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
     }
 }

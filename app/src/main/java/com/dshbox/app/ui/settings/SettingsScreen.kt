@@ -62,6 +62,8 @@ import com.dshbox.app.util.SandboxCleanup
 import com.dshbox.app.util.formatFileSize
 import com.dshbox.app.common.AppError
 import com.dshbox.app.common.AppResult
+import com.dshbox.app.common.DshNodeCompatibility
+import com.dshbox.app.common.NodeRangeVerdict
 import com.dshbox.app.common.UiText
 import com.dshbox.app.ui.asString
 import com.dshbox.app.ui.configurationAwareResources
@@ -96,6 +98,14 @@ fun SettingsScreen(
     // 本页消费后回调复位）。
     pendingOnlineImport: Boolean = false,
     onPendingOnlineImportConsumed: () -> Unit = {},
+    // 首页「DSH 未安装」兜底卡直达：置位时直接打开「更新 DSH（在线）」页
+    // （该页同时是 DSH 离线导入的入口所在设置区），不复用 pendingOnlineImport
+    // ——两条管道语义不同（运行环境 vs DSH 层），各自复位。
+    pendingDshUpdate: Boolean = false,
+    onPendingDshUpdateConsumed: () -> Unit = {},
+    // 旧版 Node 升级提示 → 在线 node 页直达（MainScreen 置 true 并切到设置页）。
+    pendingNodeUpgrade: Boolean = false,
+    onPendingNodeUpgradeConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val resources = configurationAwareResources()
@@ -117,6 +127,13 @@ fun SettingsScreen(
             onPendingOnlineImportConsumed()
         }
     }
+    // 旧版 Node 升级提示直达：直接打开在线 node 页（3），不再让用户从 hub 再点一次。
+    LaunchedEffect(pendingNodeUpgrade) {
+        if (pendingNodeUpgrade) {
+            onlineImportPage = 3
+            onPendingNodeUpgradeConsumed()
+        }
+    }
     // 二级页挂载状态：「通用」与「权限与保活」在主页收敛为一行入口，
     // 点击后覆盖式挂载对应子页（与在线导入/DSH 在线更新子页同一模式）。
     // rememberSaveable：语言切换触发 Activity 重建后保持用户所在子页位置，
@@ -128,10 +145,19 @@ fun SettingsScreen(
     var showUpdateCheckDialog by remember { mutableStateOf(false) }
     // 更新 DSH（在线）改为独立界面 DshUpdateScreen（源探测 → 选版本 → guest npm 安装）。
     var showDshOnlineUpdate by remember { mutableStateOf(false) }
+    // 首页「DSH 未安装」兜底卡直达：打开 DSH 更新页（在线安装/离线导入入口同在此处）。
+    LaunchedEffect(pendingDshUpdate) {
+        if (pendingDshUpdate) {
+            showDshOnlineUpdate = true
+            onPendingDshUpdateConsumed()
+        }
+    }
     // 更新 DSH（离线导入）说明弹窗
     var showDshOfflineInfo by remember { mutableStateOf(false) }
     // 离线上导入运行环境包的二次确认（重置虚拟系统/数据丢失）
     var showImportRuntimeWarn by remember { mutableStateOf(false) }
+    // 离线导入的 DSH 与当前 node 版本不兼容（非 null = 该版本号）：弹一次提示。
+    var dshImportedIncompatibleVersion by remember { mutableStateOf<String?>(null) }
     // 两个离线导入的进行中状态（202MB 官方包复制+分层解压耗时较长，必须有反馈）
     var importingRuntime by remember { mutableStateOf(false) }
     var importingDsh by remember { mutableStateOf(false) }
@@ -246,11 +272,24 @@ fun SettingsScreen(
                     when (result) {
                         is AppResult.Success -> {
                             val newVer = result.value.version?.takeIf { it.isNotBlank() } ?: "—"
-                            Toast.makeText(
-                                context,
-                                resources.getString(R.string.settings_dsh_updated, newVer),
-                                Toast.LENGTH_LONG,
-                            ).show()
+                            // 离线包没法在安装前解包检查 engines.node → 安装**后**检查：
+                            // 若当前 node 版本未声明支持这个 DSH，不报「安装成功」的
+                            // Toast（那会误导），改为弹一条不兼容提示。
+                            val incompatible = withContext(Dispatchers.IO) {
+                                val nodeVer = runCatching { sandboxManager.installedNodeVersion() }.getOrNull()
+                                val engines = runCatching { sandboxManager.installedDshEnginesNode() }.getOrNull()
+                                val verdict = DshNodeCompatibility.check(nodeVer, engines)
+                                verdict == NodeRangeVerdict.NOT_SATISFIED
+                            }
+                            if (incompatible) {
+                                dshImportedIncompatibleVersion = newVer
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    resources.getString(R.string.settings_dsh_updated, newVer),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
                         }
                         is AppResult.Failure -> Toast.makeText(
                             context,
@@ -302,12 +341,16 @@ fun SettingsScreen(
                 onBack = { onlineImportPage = 1 },
                 modifier = modifier,
                 backEnabled = isActive,
+                // 缺 base 系统库时直接去 Linux 层导入页，不绕 hub。
+                onOpenDebianUpdate = { onlineImportPage = 2 },
             )
             return
         }
     }
 
     // 在线更新走独立界面（仿 DiagnosticsScreen 的覆盖式挂载）。
+    // 离线 DSH 导入**不在**本页重复提供入口：设置页「更新 DSH（离线导入）」
+    // 那一条是唯一入口（说明弹窗 + SAF 选择器都在那里），本页只管在线安装。
     if (showDshOnlineUpdate) {
         DshUpdateScreen(
             onBack = { showDshOnlineUpdate = false },
@@ -583,9 +626,25 @@ fun SettingsScreen(
             )
             SettingsDivider()
             // Row 3：更新 DSH（离线导入）——从 DSH 区块迁入；先弹"导入什么"说明，再选文件。
+            // 前置硬闸：DSH 跑在 Node 层上；Node 层缺失时不允许进入导入（装上也起不来）。
             SettingsActionRow(
                 title = stringResource(R.string.settings_dsh_update_offline),
-                onClick = { showDshOfflineInfo = true },
+                onClick = {
+                    scope.launch {
+                        val nodeInstalled = withContext(Dispatchers.IO) {
+                            runCatching { sandboxManager.isNodeLayerInstalled() }.getOrDefault(false)
+                        }
+                        if (nodeInstalled) {
+                            showDshOfflineInfo = true
+                        } else {
+                            Toast.makeText(
+                                context,
+                                resources.getString(R.string.dsh_update_need_node),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                },
             )
             SettingsDivider()
             // Row 4：在线导入运行环境包 —— 内分「Linux（精简 Debian）层」与「node 层」
@@ -648,6 +707,22 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showDshOfflineInfo = false }) {
                     Text(stringResource(R.string.settings_cancel_action))
+                }
+            },
+        )
+    }
+
+    // 离线导入的 DSH 与当前 node 版本不兼容：装是装好了，但要告诉用户。
+    dshImportedIncompatibleVersion?.let { version ->
+        AlertDialog(
+            onDismissRequest = { dshImportedIncompatibleVersion = null },
+            title = { Text(stringResource(R.string.settings_dsh_imported_incompatible_title)) },
+            text = {
+                Text(stringResource(R.string.settings_dsh_imported_incompatible_msg, version))
+            },
+            confirmButton = {
+                TextButton(onClick = { dshImportedIncompatibleVersion = null }) {
+                    Text(stringResource(R.string.settings_dsh_imported_incompatible_action))
                 }
             },
         )

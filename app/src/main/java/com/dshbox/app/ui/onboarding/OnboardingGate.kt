@@ -13,6 +13,14 @@ package com.dshbox.app.ui.onboarding
  * - [bundledRuntimeAvailable] 为真时不展示：APK 内置随包层由启动流程异步解包安装，
  *   首帧探测必然显示未就绪，若据此展示会让新装发布包用户误入引导并触发在线全量重装；
  *   该路径的安装进度由首页既有状态卡承载。
+ *
+ * DSH 明确**不参与当前门控**（这是产品语义，不是遗漏）：
+ * - DSH 是可选 Agent，不属于 Debian/Node 这种必需运行环境；
+ * - 跳过 DSH 后，下次启动不应因为它缺失而再次强制进入引导；
+ * - DSH 缺失由首页「DSH 未安装」卡兜底，后续可在首页/设置页安装；
+ * - 若要把某些 Agent 纳入首次引导或强制安装，必须同时修改本门控、
+ *   [com.dshbox.app.ui.MainScreen] 的启动探测和对应测试，不能在这里直接把 DSH
+ *   当成第三个 runtimeReady 条件，否则会破坏「DSH 可选、跳过不重弹」的语义。
  */
 object OnboardingGate {
 

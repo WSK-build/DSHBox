@@ -44,12 +44,15 @@ class DshLayer(
     /** The previous DSH layer held before a successful replace (single copy). */
     fun previousDshDir(): File = File(File(runtimeDir, "previous"), "dsh")
 
-    /** True when a complete DSH layer is installed. */
-    fun isInstalled(): Boolean {
-        val bin = File(dshDir(), DSHPK_GUEST_PATH)
-        val ver = File(dshDir(), VERSION_FILE)
-        return bin.isFile || ver.isFile
-    }
+    /**
+     * True when a complete DSH layer is installed.
+     *
+     * 判定**只认实际入口文件** `node_modules/@deepseek-ai/dsh/lib/bin.js`：
+     * `.dshbox/version` 只是版本记录，安装中断/半成品会留下"有版本记录、没有
+     * 入口文件"的残缺层——那种层既起不来 DSH，也不该被当成已安装（否则首页
+     * 不显示未安装兜底、startDsh 才在 proot 内部报难懂错误）。
+     */
+    fun isInstalled(): Boolean = File(dshDir(), DSHPK_GUEST_PATH).isFile
 
     /** Current installed DSH version (from `.dshbox/version`, else package.json), or null. */
     fun installedVersion(): String? {
@@ -86,10 +89,20 @@ class DshLayer(
             return AppResult.Failure(AppError("DSH_BUNDLE_NOT_FOUND", "dsh bundle not found: ${bundle.absolutePath}"))
         }
         val current = installedVersion()
-        if (!allowDowngrade && current != null && newVersion != null && compareVersions(current, newVersion) >= 0) {
+        // 版本仲裁只在**现役层真正完整**时才生效：残层（只有 .dshbox/version、
+        // 没有 bin.js）不是"已安装"，不能拿它的版本记录去跳过安装——否则同版本
+        // 的残层会被判为"已是最新"而跳过，残层永远修不好（startDsh 继续报
+        // DSH_LAYER_MISSING）。残层一律允许被同版本 bundle 覆盖安装。
+        val currentComplete = isInstalled()
+        if (!allowDowngrade && currentComplete && current != null && newVersion != null &&
+            compareVersions(current, newVersion) >= 0
+        ) {
             // Installed is the same or newer; keep it (APK/newer must not downgrade).
             Log.i(TAG, "dsh update skipped: installed $current >= incoming $newVersion")
             return AppResult.Success(DshUpdateOutcome(version = current, changed = false))
+        }
+        if (!currentComplete && current != null) {
+            Log.w(TAG, "dsh layer is incomplete (no $DSHPK_GUEST_PATH); reinstalling over version record $current")
         }
         if (expectedSha256 != null && !bundleManager.verifySha256(bundle, expectedSha256)) {
             return AppResult.Failure(AppError("DSH_SHA256_MISMATCH", "dsh bundle failed SHA-256 verification"))

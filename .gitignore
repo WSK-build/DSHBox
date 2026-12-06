@@ -40,7 +40,11 @@ keystore.properties
 dist/
 .gradle-home/
 .kotlin/
-app/src/main/assets/runtime/
+# 运行环境资产目录：只提交 App 自有的 android-side 薄层（源码内维护），
+# base/node 等大层仍不入库（在线安装或离线运行环境包提供）。
+app/src/main/assets/runtime/*
+!app/src/main/assets/runtime/android-side.tar.zst
+!app/src/main/assets/runtime/android-side.tar.zst.sha256
 .tmp/
 pilot/developer-access/build/
 *.log

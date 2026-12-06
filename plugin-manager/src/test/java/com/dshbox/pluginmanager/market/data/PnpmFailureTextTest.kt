@@ -20,6 +20,17 @@ class PnpmFailureTextTest {
     }
 
     @Test
+    fun toolchainCacheMissingWinsOverMissingPnpm() {
+        // 包装脚本自己的报错里同时含 pnpm 与 127；恢复动作是重开 App 触发释放，
+        // 与「PATH 上没有 pnpm」不同，必须先命中专属分类。
+        val verdict = PnpmFailureText.classify(
+            "pnpm: bundled toolchain cache is missing (expected /opt/dshbox-cache/corepack); " +
+                "reopen the app to re-provision it\nguest command exit=127",
+        )
+        assertEquals(PluginFailureVerdict.Kind.PNPM_TOOLCHAIN_MISSING, verdict?.kind)
+    }
+
+    @Test
     fun recognizesIgnoredBuildScriptsByBothShapes() {
         assertEquals(
             PluginFailureVerdict.Kind.IGNORED_BUILDS,

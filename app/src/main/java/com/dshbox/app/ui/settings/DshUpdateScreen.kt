@@ -60,8 +60,10 @@ import com.dshbox.app.runtime.DshSourceProbe
 import com.dshbox.app.sandbox.SandboxState
 import com.dshbox.app.service.SandboxService
 import com.dshbox.app.ui.asString
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import com.dshbox.app.common.R as CommonR
@@ -101,10 +103,34 @@ fun DshUpdateScreen(
     var probing by remember { mutableStateOf(false) }
     var versionDialogSource by remember { mutableStateOf<DshNpmSource?>(null) }
     var versionDialogSelection by remember { mutableStateOf<String?>(null) }
-    var downgradeConfirm by remember { mutableStateOf<Pair<DshNpmSource, String>?>(null) }
     var resetConfirmBackup by remember { mutableStateOf(false) }
     var resetConfirmDelete by remember { mutableStateOf(false) }
     var showBackupManager by remember { mutableStateOf(false) }
+
+    // Node 层状态：null = 检测中。DSH 依赖 node（npm 在 guest 里跑），node 层
+    // 缺失时源行不可点 —— 但**检测中时也先禁点**，避免用户抢在检测完成前点进去
+    // 绕过前置。层在位但版本读不出按 UNKNOWN 处理，不阻塞。
+    var nodeLayerInstalled by remember { mutableStateOf<Boolean?>(null) }
+    var nodeVersion by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        val (installed, version) = withContext(Dispatchers.IO) {
+            runCatching { sandboxManager.isNodeLayerInstalled() }.getOrDefault(false) to
+                runCatching { sandboxManager.installedNodeVersion() }.getOrNull()
+        }
+        nodeLayerInstalled = installed
+        nodeVersion = version
+    }
+    /**
+     * 待确认的安装（降级 / 不兼容可能同时命中 → 合并成**一次**确认）。
+     */
+    data class PendingInstall(
+        val source: DshNpmSource,
+        val version: String,
+        val downgrade: Boolean,
+        val incompatible: Boolean,
+    )
+
+    var pendingInstall by remember { mutableStateOf<PendingInstall?>(null) }
 
     fun startProbe() {
         if (probing || installState.running) return
@@ -174,6 +200,22 @@ fun DshUpdateScreen(
                 )
             }
         }
+        // node 层缺失 → 硬前置：DSH 装在 node 上（npm 在 guest 里跑），没 node
+        // 装了也起不来。一句紧凑错误卡 + 源行禁点。
+        if (nodeLayerInstalled == false) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.errorContainer,
+            ) {
+                Text(
+                    text = stringResource(R.string.dsh_update_need_node),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+        }
         if (sandboxState != SandboxState.RUNNING) {
             Text(
                 text = stringResource(R.string.dsh_update_sandbox_hint),
@@ -211,7 +253,8 @@ fun DshUpdateScreen(
                     source = source,
                     probe = probe,
                     installedVersion = dshVersion?.takeIf { it.isNotBlank() },
-                    enabled = !probing,
+                    // node 前置：层缺失或**检测中**都先禁点，避免绕过。
+                    enabled = !probing && nodeLayerInstalled == true,
                     onClick = {
                         val newest = newestVersion(probe)
                         if (probe?.reachable == true && newest != null) {
@@ -371,6 +414,7 @@ fun DshUpdateScreen(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         probe.versions.forEach { version ->
+                            val verdict = DshNodeCompat.dshNodeVerdict(probe, version, nodeVersion)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -386,6 +430,17 @@ fun DshUpdateScreen(
                                     text = version + versionBadgeSuffix(version, dshVersion),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
+                                // 不兼容短标签：只认明确的 NOT_SATISFIED；UNKNOWN
+                                // 不显示、不置灰、不锁死。列表保持中性色，错误色只
+                                // 留给点“安装”后的那一次确认。
+                                if (DshNodeCompat.isIncompatible(verdict)) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.dsh_update_incompatible),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }
@@ -400,11 +455,21 @@ fun DshUpdateScreen(
                             val installed = dshVersion?.takeIf { it.isNotBlank() }
                             val isDowngrade = installed != null &&
                                 Versions.compare(installed, selection) >= 0
+                            val isIncompatible = DshNodeCompat.isIncompatible(
+                                DshNodeCompat.dshNodeVerdict(probe, selection, nodeVersion),
+                            )
                             versionDialogSource = null
-                            if (isDowngrade) {
-                                downgradeConfirm = dialogSource to selection
-                            } else {
-                                runtimeUpdateManager.startDshInstall(dialogSource, selection, allowDowngrade = false)
+                            // 降级与不兼容合并成**一次**确认，不连续弹两个。
+                            when (DshNodeCompat.dshInstallConfirm(isDowngrade, isIncompatible)) {
+                                DshNodeCompat.Confirm.NONE -> runtimeUpdateManager.startDshInstall(
+                                    dialogSource, selection, allowDowngrade = false,
+                                )
+                                else -> pendingInstall = PendingInstall(
+                                    source = dialogSource,
+                                    version = selection,
+                                    downgrade = isDowngrade,
+                                    incompatible = isIncompatible,
+                                )
                             }
                         }
                     },
@@ -420,24 +485,66 @@ fun DshUpdateScreen(
         )
     }
 
-    // 降级（或同版本重装）二次确认。
-    val confirm = downgradeConfirm
-    if (confirm != null) {
-        val (source, version) = confirm
+    // 安装确认（降级 / node 不兼容，可能同时命中 → **一次**弹窗）。
+    val pending = pendingInstall
+    if (pending != null) {
+        val reason = DshNodeCompat.dshInstallConfirm(pending.downgrade, pending.incompatible)
         AlertDialog(
-            onDismissRequest = { downgradeConfirm = null },
-            title = { Text(stringResource(R.string.dsh_update_downgrade_title)) },
-            text = { Text(stringResource(R.string.dsh_update_downgrade_msg, version, source.name.asString())) },
+            onDismissRequest = { pendingInstall = null },
+            title = {
+                Text(
+                    stringResource(
+                        if (reason == DshNodeCompat.Confirm.DOWNGRADE) {
+                            R.string.dsh_update_downgrade_title
+                        } else {
+                            R.string.dsh_update_incompatible_title
+                        },
+                    ),
+                )
+            },
+            text = {
+                // 各分支**分别**调用 stringResource：占位符个数不同
+                // （降级文案有 %1$s 版本 + %2$s 源名两个，不兼容文案没有占位符）。
+                // 统一传一个参数会在 Android 上抛 MissingFormatArgumentException。
+                Text(
+                    when (reason) {
+                        DshNodeCompat.Confirm.DOWNGRADE -> stringResource(
+                            R.string.dsh_update_downgrade_msg,
+                            pending.version,
+                            pending.source.name.asString(),
+                        )
+                        DshNodeCompat.Confirm.INCOMPATIBLE ->
+                            stringResource(R.string.dsh_update_incompatible_msg)
+                        DshNodeCompat.Confirm.DOWNGRADE_AND_INCOMPATIBLE ->
+                            stringResource(R.string.dsh_update_downgrade_incompatible_msg)
+                        DshNodeCompat.Confirm.NONE ->
+                            stringResource(R.string.dsh_update_incompatible_msg)
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    runtimeUpdateManager.startDshInstall(source, version, allowDowngrade = true)
-                    downgradeConfirm = null
+                    runtimeUpdateManager.startDshInstall(
+                        pending.source,
+                        pending.version,
+                        // 降级必须显式放行；不兼容不改变 allowDowngrade。
+                        allowDowngrade = pending.downgrade,
+                    )
+                    pendingInstall = null
                 }) {
-                    Text(stringResource(R.string.dsh_update_downgrade_action))
+                    Text(
+                        stringResource(
+                            if (reason == DshNodeCompat.Confirm.DOWNGRADE) {
+                                R.string.dsh_update_downgrade_action
+                            } else {
+                                R.string.dsh_update_incompatible_action
+                            },
+                        ),
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { downgradeConfirm = null }) {
+                TextButton(onClick = { pendingInstall = null }) {
                     Text(stringResource(R.string.settings_cancel_action))
                 }
             },

@@ -97,7 +97,9 @@ import com.dshbox.app.DshApp
 import com.dshbox.app.browser.BrowserAppController
 import com.dshbox.app.R
 import com.dshbox.app.common.Constants
+import com.dshbox.app.common.NodePresets
 import com.dshbox.app.dsh.DshRendererFactory
+import com.dshbox.app.runtime.NodeUpgradeNotice
 import com.dshbox.app.sandbox.BundledRuntimeInstaller
 import com.dshbox.app.sandbox.DshState
 import com.dshbox.app.sandbox.SandboxState
@@ -227,6 +229,10 @@ fun MainScreen(
     var showLaunch by remember { mutableStateOf(true) }
     var runtimeInstalled by remember { mutableStateOf(sandboxManager.isRuntimeInstalled()) }
     var nodeLayerInstalled by remember { mutableStateOf(sandboxManager.isNodeLayerInstalled()) }
+    // DSH 层是否真正可用（实际入口文件在位）。与 dshVersion 互补：dshVersion 是
+    // 版本记录（可能是"有记录、层不完整"的残缺状态），本项只看层文件。
+    // 首页据此显示「DSH 未安装」兜底卡，并禁用 DSH 卡的启动/重启。
+    var dshInstalled by remember { mutableStateOf(sandboxManager.isDshLayerInstalled()) }
     // DSH 启动 token：首页「浏览器」入口必须把它拼进 URL 才打得开——
     // 外部浏览器没有 WebView 的 cookie 交换与注入通道（用户实证：不带 token 会停在鉴权页）。
     var dshLaunchToken by remember { mutableStateOf<String?>(null) }
@@ -360,6 +366,12 @@ fun MainScreen(
 
     // 首页「运行环境缺失」卡 → 在线获取直达（切到设置页，由其消费并打开覆盖页）。
     var pendingOnlineImport by remember { mutableStateOf(false) }
+    // 首页「DSH 未安装」兜底卡 → DSH 更新页直达（切到设置页，由其消费并打开
+    // DSH 在线更新页；离线导入入口同在该页设置区）。复用既有 pending 管道，
+    // 不新造安装器。
+    var pendingDshUpdate by remember { mutableStateOf(false) }
+    // 旧版 Node 升级提示 → 设置页在线 node 页直达。
+    var pendingNodeUpgrade by remember { mutableStateOf(false) }
 
     LaunchedEffect(browserDshRouteRequest) {
         if (browserDshRouteRequest > 0L) {
@@ -407,12 +419,16 @@ fun MainScreen(
             sandboxError = state == SandboxState.ERROR
             runtimeInstalled = sandboxManager.isRuntimeInstalled()
             nodeLayerInstalled = sandboxManager.isNodeLayerInstalled()
+            dshInstalled = sandboxManager.isDshLayerInstalled()
         }
     }
 
     LaunchedEffect(sandboxManager) {
         sandboxManager.dshState.collectLatest { state ->
             dshState = state
+            // DSH 层装/卸会改变 dshState；顺带刷新层可用性，让首页兜底卡
+            // 与状态卡在同一帧内切到「已安装 / 未安装」。
+            dshInstalled = sandboxManager.isDshLayerInstalled()
             // Dismiss the launch animation only when DSH settles into a
             // terminal state. STOPPED is NOT terminal here: on every cold
             // start the manager passes through STOPPED before starting.
@@ -420,6 +436,12 @@ fun MainScreen(
                 showLaunch = false
             }
         }
+    }
+
+    // DSH 层可用性由 manager 在安装/更新/回退后按实际入口文件广播；不能只监听
+    // dshVersion——同版本修复时版本记录不变，StateFlow 不会发射。
+    LaunchedEffect(sandboxManager) {
+        sandboxManager.dshLayerInstalled.collectLatest { dshInstalled = it }
     }
 
     LaunchedEffect(sandboxManager) {
@@ -438,15 +460,24 @@ fun MainScreen(
     }
 
     // 新手引导判定：依据是运行环境**当前**是否真正就绪，而非一次性标志——
-    // 用户跳过后只要未装完，下次启动仍会重新展示。runtimeReady 取装配级判定
-    // （sandboxManager.isRuntimeInstalled()：base/node/android-side 逐层与
+    // 用户跳过后只要 Debian/Node 未装完，下次启动仍会重新展示。runtimeReady 取装配级
+    // 判定（sandboxManager.isRuntimeInstalled()：base/node/android-side 逐层与
     // runtime-profile.json 校验，任一层损坏或 profile 缺失的半成品均判未安装），
     // nodeReady 取 sandboxManager.isNodeLayerInstalled()（node 层文件系统口径）。
+    //
+    // 这里刻意**不探测 DSH**：DSH 是可选 Agent，不是必需运行环境。
+    // 用户在引导里跳过 DSH 后，下次启动不能被重新拉回引导；DSH 缺失由首页 DSH 卡
+    // 兜底。若要把某种 Agent 纳入首次引导/强制安装，必须同时改
+    // OnboardingGate、此处探测和门控测试，不能只加一个 dshReady 就改语义。
+    //
     // 探测读文件系统，必须放到 IO 线程；初值取 false，首帧暂不展示引导（宁可短暂
     // 不弹，也不要误判为已装而永久不弹）。bundledRuntimeAvailable 为真时不展示：
     // 随包层由启动流程异步解包，首帧探测必然未就绪，据此展示会误入在线全量重装。
     var onboardingCompleted by remember { mutableStateOf(OnboardingPrefs.isCompleted(app)) }
     var showOnboarding by remember { mutableStateOf(false) }
+    var onboardingGateResolved by remember { mutableStateOf(false) }
+    // 旧版 Node 升级提示：每次 App 更新最多检测/弹出一次。
+    var showNodeUpgradeNotice by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val (runtimeReady, nodeReady) = withContext(Dispatchers.IO) {
             sandboxManager.isRuntimeInstalled() to sandboxManager.isNodeLayerInstalled()
@@ -456,17 +487,30 @@ fun MainScreen(
             nodeReady = nodeReady,
             bundledRuntimeAvailable = bundledRuntimeAvailable,
         )
+        onboardingGateResolved = true
     }
 
     // 启动静默更新检测：等首屏稳定后再发起，避免与冷启动抢资源；仅在有新版本时弹提示。
     // 引导展示期间不发起：引导是全屏流程，更新弹窗会与之叠加。
     LaunchedEffect(Unit) {
         delay(SPLASH_MIN_MILLIS + 4_000)
-        if (showOnboarding) return@LaunchedEffect
+        if (showOnboarding || showNodeUpgradeNotice) return@LaunchedEffect
         val result = AppUpdater.checkLatest()
         if (result.isNewer && !AppUpdater.shouldSuppressAutoPrompt(app, result.latestTag)) {
             autoUpdate = result
         }
+    }
+
+    // 旧版 Node 升级提示：等引导判定/启动页/更新弹窗都让开后，再检测一次。
+    // 判定内部按安装包 lastUpdateTime 记录「本次更新已检测」，同一安装内不会重复弹。
+    LaunchedEffect(onboardingGateResolved, showOnboarding, showLaunch, autoUpdate) {
+        if (!onboardingGateResolved || showOnboarding || showLaunch || autoUpdate != null) {
+            return@LaunchedEffect
+        }
+        val shouldPrompt = withContext(Dispatchers.IO) {
+            NodeUpgradeNotice.shouldPrompt(app, sandboxManager.installedNodeVersion())
+        }
+        if (shouldPrompt) showNodeUpgradeNotice = true
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -474,6 +518,7 @@ fun MainScreen(
             OnboardingFlow(
                 sandboxManager = sandboxManager,
                 importManager = app.container.onlineRuntimeImportManager,
+                runtimeUpdateManager = app.container.runtimeUpdateManager,
                 sandboxConfig = app.container.sandboxConfig,
                 onFinish = {
                     // 任何出口（完成 / 跳过）立即写标志并收起引导。
@@ -575,6 +620,7 @@ fun MainScreen(
                         dshUnresponsive = dshUnresponsive,
                         runtimeInstalled = runtimeInstalled,
                         nodeLayerInstalled = nodeLayerInstalled,
+                        dshInstalled = dshInstalled,
                         bundledRuntimeAvailable = bundledRuntimeAvailable,
                         remoteController = remoteController,
                         onOpenRemotePanel = {
@@ -587,6 +633,10 @@ fun MainScreen(
                         onBackToHome = { selectTab(HOME_CONTENT_INDEX) },
                         onGetRuntimeOnline = {
                             pendingOnlineImport = true
+                            selectTab(SETTINGS_CONTENT_INDEX)
+                        },
+                        onInstallDsh = {
+                            pendingDshUpdate = true
                             selectTab(SETTINGS_CONTENT_INDEX)
                         },
                         pilotContent = { isActive, onBackToControl, onSubPageVisible ->
@@ -643,6 +693,10 @@ fun MainScreen(
                         readSandboxCpuMillis = { sandboxManager.sandboxCpuMillis() },
                         pendingOnlineImport = pendingOnlineImport,
                         onPendingOnlineImportConsumed = { pendingOnlineImport = false },
+                        pendingDshUpdate = pendingDshUpdate,
+                        onPendingDshUpdateConsumed = { pendingDshUpdate = false },
+                        pendingNodeUpgrade = pendingNodeUpgrade,
+                        onPendingNodeUpgradeConsumed = { pendingNodeUpgrade = false },
                         inboundShareItems = inboundShareItems,
                         onInboundShareConsumed = onInboundShareConsumed,
                         pendingSharedDir = pendingSharedDir,
@@ -689,6 +743,36 @@ fun MainScreen(
                             autoUpdate = null
                         }) {
                             Text(stringResource(R.string.settings_update_ignore))
+                        }
+                    },
+                )
+            }
+
+            // 旧版 Node 一次性提示：同一安装内只检测一次（见 NodeUpgradeNotice）。
+            if (showNodeUpgradeNotice) {
+                AlertDialog(
+                    onDismissRequest = { showNodeUpgradeNotice = false },
+                    title = { Text(stringResource(R.string.node_upgrade_notice_title)) },
+                    text = {
+                        Text(
+                            stringResource(
+                                R.string.node_upgrade_notice_msg,
+                                NodePresets.V24_19_0.version,
+                            ),
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showNodeUpgradeNotice = false
+                            pendingNodeUpgrade = true
+                            selectTab(SETTINGS_CONTENT_INDEX)
+                        }) {
+                            Text(stringResource(R.string.node_upgrade_notice_go))
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showNodeUpgradeNotice = false }) {
+                            Text(stringResource(R.string.node_upgrade_notice_later))
                         }
                     },
                 )
@@ -871,6 +955,8 @@ private fun TabContent(
     dshUnresponsive: Boolean,
     runtimeInstalled: Boolean,
     nodeLayerInstalled: Boolean,
+    /** DSH 层是否真正可用（实际入口文件在位）。 */
+    dshInstalled: Boolean,
     bundledRuntimeAvailable: Boolean,
     /** 远程连接门面：DSH 显示槽据其显示指向决定呈现本机页面还是远程会话。 */
     remoteController: RemoteConnectionController,
@@ -883,6 +969,8 @@ private fun TabContent(
     /** 设置页返回（标题栏箭头 / 系统返回键）：回到首页页签。 */
     onBackToHome: () -> Unit,
     onGetRuntimeOnline: () -> Unit,
+    /** 首页 DSH 未安装兜底卡 → 直达设置页的 DSH 更新页。 */
+    onInstallDsh: () -> Unit,
     /** Pilot 页签内容（宿主注入的内嵌模块页）：参数为页签激活态、回到控制页签的回调与子页可见性上报。 */
     pilotContent: @Composable (
         isActive: Boolean,
@@ -913,6 +1001,12 @@ private fun TabContent(
     readSandboxCpuMillis: suspend () -> Long?,
     pendingOnlineImport: Boolean,
     onPendingOnlineImportConsumed: () -> Unit,
+    /** 首页「DSH 未安装」兜底卡 → 设置页 DSH 更新页直达请求。 */
+    pendingDshUpdate: Boolean,
+    onPendingDshUpdateConsumed: () -> Unit,
+    /** 旧版 Node 升级提示 → 设置页在线 node 页直达请求。 */
+    pendingNodeUpgrade: Boolean,
+    onPendingNodeUpgradeConsumed: () -> Unit,
     /** 外部应用分享/打开进来的待导入清单；文件页消费后回调置空。 */
     inboundShareItems: List<InboundShareItem>?,
     onInboundShareConsumed: () -> Unit,
@@ -973,11 +1067,13 @@ private fun TabContent(
             dshUnresponsive = dshUnresponsive,
             runtimeInstalled = runtimeInstalled,
             nodeLayerInstalled = nodeLayerInstalled,
+            dshInstalled = dshInstalled,
             bundledRuntimeAvailable = bundledRuntimeAvailable,
             requestedTabIndex = requestedRemoteTabIndex,
             onRequestedTabConsumed = onRemoteTabRequestConsumed,
             onNavigateToSettings = onNavigateToSettings,
             onGetRuntimeOnline = onGetRuntimeOnline,
+            onInstallDsh = onInstallDsh,
             dshLaunchToken = dshLaunchToken,
             readSandboxCpuMillis = readSandboxCpuMillis,
             pilotContent = pilotContent,
@@ -1100,6 +1196,10 @@ private fun TabContent(
             dshActive = dshStarting || dshReady,
             pendingOnlineImport = pendingOnlineImport,
             onPendingOnlineImportConsumed = onPendingOnlineImportConsumed,
+            pendingDshUpdate = pendingDshUpdate,
+            onPendingDshUpdateConsumed = onPendingDshUpdateConsumed,
+            pendingNodeUpgrade = pendingNodeUpgrade,
+            onPendingNodeUpgradeConsumed = onPendingNodeUpgradeConsumed,
         )
     }
 }

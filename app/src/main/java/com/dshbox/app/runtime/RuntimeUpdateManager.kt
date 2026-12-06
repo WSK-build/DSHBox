@@ -39,6 +39,13 @@ data class DshSourceProbe(
     val latestVersion: String?,
     /** All published versions, newest first. */
     val versions: List<String>,
+    /**
+     * 各版本声明的 `engines.node`（版本号 → range 原文）。
+     *
+     * 来自**同一份** packument JSON（探测时已下载），不额外发请求。镜像没同步
+     * 该字段的版本不会出现在映射里 → 兼容判定为 UNKNOWN（未知不锁死）。
+     */
+    val enginesNodeByVersion: Map<String, String> = emptyMap(),
     /** 探测失败的展示原因（可本地化）。 */
     val error: UiText? = null,
 )
@@ -120,6 +127,8 @@ class RuntimeUpdateManager(
                 latencyMs = latency,
                 latestVersion = latest,
                 versions = versions,
+                // 同一份 packument 里顺带取出各版本的 engines.node —— 不额外请求。
+                enginesNodeByVersion = DshPackumentEngines.parseEnginesNodeByVersion(text),
             )
         } catch (t: Throwable) {
             Log.w(tag, "probe ${source.url} failed: ${t.message}")
@@ -171,9 +180,14 @@ class RuntimeUpdateManager(
      * background. Progress is published on [installState]. No-op while another
      * install is running. [allowDowngrade] must be set for versions not newer
      * than the installed one (the UI double-confirms such a choice first).
+     *
+     * @return true when the install was accepted and started; false when another
+     * install/instance operation is already running and nothing was started.
      */
-    fun startDshInstall(source: DshNpmSource, version: String, allowDowngrade: Boolean) {
-        if (_installState.value.running || com.dshbox.app.instance.InstanceOpState.state.value.running) return
+    fun startDshInstall(source: DshNpmSource, version: String, allowDowngrade: Boolean): Boolean {
+        if (_installState.value.running || com.dshbox.app.instance.InstanceOpState.state.value.running) {
+            return false
+        }
         installCancelled = false
         activeGuestProcess = null
         _installState.value = DshOnlineInstallState(
@@ -234,6 +248,7 @@ class RuntimeUpdateManager(
                 }
             }
         }
+        return true
     }
 
     /**

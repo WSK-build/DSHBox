@@ -50,6 +50,7 @@ class DefaultSandboxManager(
 
     private val bundleManager = BundleManager(config)
     private val processRunner = SandboxProcessRunner(config)
+    private val dshLayer = DshLayer(runtimeCurrentDir(), bundleManager)
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + coroutineFailureHandler(TAG),
@@ -68,6 +69,9 @@ class DefaultSandboxManager(
 
     private val _dshVersion = MutableStateFlow<String?>(null)
     override val dshVersion: StateFlow<String?> = _dshVersion.asStateFlow()
+
+    private val _dshLayerInstalled = MutableStateFlow(dshLayer.isInstalled())
+    override val dshLayerInstalled: StateFlow<Boolean> = _dshLayerInstalled.asStateFlow()
 
     private val _dshUpdateProgress = MutableStateFlow<String?>(null)
     override val dshUpdateProgress: StateFlow<String?> = _dshUpdateProgress.asStateFlow()
@@ -190,7 +194,16 @@ class DefaultSandboxManager(
         _dshLaunchToken.value = null
     }
 
-    private val dshLayer = DshLayer(runtimeCurrentDir(), bundleManager)
+    /**
+     * JVM 单测专用：直接置沙箱状态。
+     *
+     * 启动闸（node 层 / DSH 层缺失拦截）位于「沙箱已运行」之后，而设备上沙箱
+     * 状态由 PRoot 进程决定——JVM 单测起不了 proot，故给一个注入口把状态摆成
+     * RUNNING，只为走通闸门分支。生产代码不调用它。
+     */
+    internal fun setSandboxStateForTest(state: SandboxState) {
+        _sandboxState.value = state
+    }
 
     private val lifecycleMutex = Mutex()
     @Volatile
@@ -218,6 +231,7 @@ class DefaultSandboxManager(
         _sandboxState.value = SandboxState.STOPPED
         _dshState.value = DshState.STOPPED
         _dshVersion.value = dshLayer.installedVersion()
+        _dshLayerInstalled.value = dshLayer.isInstalled()
     }
 
     override suspend fun startSandbox() = lifecycleMutex.withLock {
@@ -323,6 +337,19 @@ class DefaultSandboxManager(
                     message = "node layer not installed; import it before starting DSH",
                     recoverable = true,
                     userMessage = UiText.Res(R.string.dsh_start_need_node),
+                ),
+            )
+        }
+        // DSH 层缺失/残缺（DSH 不再随 APK 分发，独立安装）：node 齐了但
+        // DSH 层没装或只剩版本记录时，在这里就拦下并给出可执行指引，
+        // 不把错误拖到 proot 内部（"找不到 /opt/dshapp/runtime/…/bin.js"）才暴露。
+        if (!isDshLayerInstalled()) {
+            return AppResult.Failure(
+                AppError(
+                    code = "DSH_LAYER_MISSING",
+                    message = "DSH layer not installed; install DSH before starting it",
+                    recoverable = true,
+                    userMessage = UiText.Res(R.string.dsh_start_need_dsh),
                 ),
             )
         }
@@ -560,6 +587,33 @@ class DefaultSandboxManager(
     override fun isNodeLayerInstalled(): Boolean = File(nodeLayerDir(), "bin/node").isFile
 
     /**
+     * node 层实际安装版本：读层内 marker / Node 发行包版本头（见 [NodeLayerVersion]）。
+     *
+     * 这是 node 版本的唯一事实源——profile 重建与界面展示都取自此处。
+     */
+    override fun installedNodeVersion(): String? = NodeLayerVersion.read(nodeLayerDir())
+
+    /**
+     * DSH 层是否真正可用：只认实际入口文件
+     * `runtime-current/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js`。
+     *
+     * 不看 `.dshbox/version`：安装中断留下的"有版本记录、无入口"残缺层会被
+     * 误判为已安装，首页不显示未安装兜底、启动才在 proot 内部报错。
+     */
+    override fun isDshLayerInstalled(): Boolean = dshLayer.isInstalled()
+
+    /**
+     * 已安装 DSH 层声明的 `engines.node`；层不完整/文件缺失/字段缺失返回 null。
+     *
+     * 先判层完整性（只认 `lib/bin.js`）——残层的 package.json 读出来的声明没有
+     * 意义（那个 DSH 根本跑不起来）。纯本地读取，不联网、不执行进程。
+     */
+    override fun installedDshEnginesNode(): String? {
+        if (!dshLayer.isInstalled()) return null
+        return com.dshbox.app.common.DshNodeCompatibility.readInstalledEnginesNode(dshLayer.dshDir())
+    }
+
+    /**
      * 运行环境是否可用：PRoot 与 base 目录在位**且** runtime-profile.json 存在、可解析、
      * assembly 非空**且**逐层完整性校验通过。
      *
@@ -705,9 +759,15 @@ class DefaultSandboxManager(
      *    top-level folder (Windows 右键压缩文件夹会产生该前缀), OR
      *  - a single tar-family outer package (.tar.gz / .tar.zst / .tar / .tar.bz2 /
      *    .tar.xz by magic) whose contents are EITHER the layered body snapshot
-     * (base/, node/, android-side/, runtime-profile.json) OR — —
+     *    (base/, node/, android-side/, runtime-profile.json) OR — —
      *    the layer archives themselves (tar of archives: base.tar.* etc.), which
      *    is then processed through the same archive-validation pipeline as a zip.
+     *
+     * android-side：该层是 **App 自有**的第三层，不再由运行环境包分发。
+     * 因此包内**可以没有** android-side——缺它时由 App 通过
+     * [SandboxConfig.androidSideProvider] 把内置层注入暂存区；包内**自带**
+     * android-side 的旧包同样兼容（以包内那份为准）。两种形态最终都必须重建
+     * 三层一致的 runtime-profile.json 与层哨兵。
      *
      * / hardening :
      *  - layer archives are matched EXACTLY (<layer>.tar.<ext>). 1.0.0 used
@@ -715,10 +775,8 @@ class DefaultSandboxManager(
      *    sidecar; ZipInputStream walks entries in archive order, so the 92-byte
      *    sidecar overwrote the real archive in the map and EVERY official zip
      *    import then died with "Not in GZIP format";
-     *  - runtime-profile.json is REQUIRED. Without it the old profile stayed in
-     *    place, its declared layer checksums then failed verifyLayersBroken() on
-     *    the next launch and the bundled runtime was silently reinstalled OVER
-     *    the user's import;
+     *  - runtime-profile.json is REQUIRED **在包内**；包内缺它仍拒绝导入（层完整性
+     *    无从核验），但导入后 profile 一律按最终三层**重建**（包内那份只作参考）。
      *  - when both the sidecar and the profile declare a layer checksum they must
      *    agree; the archive is verified against the declared checksum;
      *  - every zip destination is validated against path traversal (Zip-Slip)
@@ -732,7 +790,6 @@ class DefaultSandboxManager(
         if (_sandboxState.value == SandboxState.RUNNING) {
             return@withLock AppResult.Failure(AppError("SANDBOX_RUNNING", "stop the sandbox before importing a Runtime Bundle"))
         }
-        val layerNames = listOf("base", "node", "android-side")
         val staging = File(config.appFilesDir, "runtime-bundle-staging").apply {
             if (exists()) deleteRecursively()
             mkdirs()
@@ -791,6 +848,8 @@ class DefaultSandboxManager(
                         AppError("BUNDLE_NO_PROFILE", "Runtime bundle missing runtime-profile.json (cannot verify layer integrity, import rejected)",
                             userMessage = UiText.Res(R.string.bundle_no_profile)),
                     ),
+                    // android-side 可缺：由 App 内置层注入（见下方 injectBundledAndroidSide）。
+                    requiredLayers = REQUIRED_BUNDLE_LAYERS,
                 )) {
                     is AppResult.Failure -> return@withLock r
                     is AppResult.Success -> Unit
@@ -837,7 +896,8 @@ class DefaultSandboxManager(
                             ),
                         )
                     }
-                    when (val r = extractStagedLayers(staging, archives, sidecars, File(staging, "runtime-profile.json"))) {
+                    when (val r = extractStagedLayers(staging, archives, sidecars, File(staging, "runtime-profile.json"),
+                        requiredLayers = REQUIRED_BUNDLE_LAYERS)) {
                         is AppResult.Failure -> return@withLock r
                         is AppResult.Success -> Unit
                     }
@@ -847,8 +907,48 @@ class DefaultSandboxManager(
                 return@withLock AppResult.Failure(AppError("BUNDLE_NO_BASE", "Runtime bundle missing base layer",
                     userMessage = UiText.Res(R.string.bundle_no_base)))
             }
+            // android-side 缺省时由 App 内置层注入暂存区；注入失败必须**明确失败**，
+            // 不能带着缺层的 body 去换层（那会让 isRuntimeInstalled 的 profile 校验
+            // 与磁盘现状不一致，用户得到一个"装好了但起不来"的运行环境）。
+            if (!File(staging, "android-side").isDirectory) {
+                when (val r = injectBundledAndroidSide(staging)) {
+                    is AppResult.Failure -> return@withLock r
+                    is AppResult.Success -> Unit
+                }
+            }
+            // 最终换层的层清单 = 暂存区里实际就位的层（base/node 必在，android-side
+            // 必在——刚注入或包内自带）。动态清单保证旧 android-side 被搬去
+            // previous/ 的同时新副本必然上位，不会出现"旧层搬走、新层缺失"。
+            val layerNames = buildList {
+                for (layer in RUNTIME_LAYER_ORDER) {
+                    if (File(staging, layer).isDirectory) add(layer)
+                }
+            }
+            if (!layerNames.containsAll(REQUIRED_RUNTIME_LAYERS)) {
+                val missing = REQUIRED_RUNTIME_LAYERS - layerNames.toSet()
+                return@withLock AppResult.Failure(
+                    AppError(
+                        "BUNDLE_INCOMPLETE",
+                        "Runtime bundle is missing required layers: $missing",
+                        userMessage = UiText.Res(R.string.bundle_missing_required_layers, listOf(missing.joinToString(","))),
+                    ),
+                )
+            }
             swapRuntimeBody(staging, layerNames)
-            Log.i(TAG, "importRuntimeBundle: layered body replaced (base/node/android-side + profile), dsh & user-data untouched")
+            // profile 与哨兵按最终三层重建（包内那份 profile 描述的是包的层，
+            // 与"注入后的三层"未必一致；不重建会让 verifyLayersBroken 误判损坏）。
+            // 重建失败必须 fail closed：返回 Success 会留下"profile 与磁盘现状
+            // 不一致"的运行环境，用户下次启动只看到"运行环境缺失"。
+            if (!regenerateProfile()) {
+                return@withLock AppResult.Failure(
+                    AppError(
+                        "BUNDLE_PROFILE_REBUILD",
+                        "cannot rebuild runtime-profile.json after layer swap",
+                        userMessage = UiText.Res(R.string.bundle_profile_rebuild_failed),
+                    ),
+                )
+            }
+            Log.i(TAG, "importRuntimeBundle: layered body replaced (layers=$layerNames + rebuilt profile), dsh & user-data untouched")
             return@withLock AppResult.Success(Unit)
         } catch (t: Throwable) {
             Log.e(TAG, "importRuntimeBundle failed: ${t.message}", t)
@@ -856,6 +956,53 @@ class DefaultSandboxManager(
         } finally {
             staging.deleteRecursively()
         }
+    }
+
+    /**
+     * 把 App 内置的 android-side 层注入导入暂存区（包内没带该层时调用）。
+     *
+     * 取用口是 [SandboxConfig.androidSideProvider]（app 层装配，sandbox-manager
+     * 不持有 Android Context）。取不到或内容不成形 → 明确失败，暂存区保持原状，
+     * 调用方据此中止导入（不换层、不留半成品）。
+     */
+    private suspend fun injectBundledAndroidSide(staging: File): AppResult<Unit> {
+        val source = config.androidSideProvider()
+        if (source == null || !source.isDirectory) {
+            Log.w(TAG, "importRuntimeBundle: bundled android-side layer unavailable")
+            return AppResult.Failure(
+                AppError(
+                    "BUNDLE_NO_ANDROID_SIDE",
+                    "Runtime bundle has no android-side layer and the app-provided one is unavailable",
+                    userMessage = UiText.Res(R.string.bundle_no_android_side),
+                ),
+            )
+        }
+        // 形态校验：缺 bin/proot 的目录不是可用的 android-side 层，注进去只会
+        // 让 profile 声明一个起不来的第三层。
+        if (!File(source, "bin/proot").isFile) {
+            Log.w(TAG, "importRuntimeBundle: bundled android-side layer is malformed (bin/proot missing)")
+            return AppResult.Failure(
+                AppError(
+                    "BUNDLE_NO_ANDROID_SIDE",
+                    "App-provided android-side layer is malformed (bin/proot missing)",
+                    userMessage = UiText.Res(R.string.bundle_no_android_side),
+                ),
+            )
+        }
+        val dest = File(staging, "android-side")
+        dest.deleteRecursively()
+        if (!source.copyRecursively(dest, overwrite = true) || !File(dest, "bin/proot").isFile) {
+            dest.deleteRecursively()
+            return AppResult.Failure(
+                AppError(
+                    "BUNDLE_NO_ANDROID_SIDE",
+                    "Failed to stage the app-provided android-side layer",
+                    userMessage = UiText.Res(R.string.bundle_no_android_side),
+                ),
+            )
+        }
+        Log.i(TAG, "importRuntimeBundle: app-provided android-side layer staged")
+        return AppResult.Success(Unit)
     }
 
     override suspend fun installAssembledRuntime(staging: File): AppResult<Unit> = lifecycleMutex.withLock {
@@ -880,7 +1027,11 @@ class DefaultSandboxManager(
         swapRuntimeBody(staging, layerNames)
         // profile 与磁盘现状对齐：staging 不含 node 而已装 node 时，重建的 profile 会把
         // 保留的 node 一并声明（hash 现算 + 哨兵自愈），verifyLayersBroken 语义不破。
-        regenerateProfile()
+        if (!regenerateProfile()) {
+            return@withLock AppResult.Failure(
+                AppError("BUNDLE_PROFILE_REBUILD", "cannot rebuild runtime-profile.json after layer swap"),
+            )
+        }
         Log.i(TAG, "installAssembledRuntime: assembled body installed (layers=$layerNames), dsh & user-data untouched")
         AppResult.Success(Unit)
     }
@@ -912,32 +1063,51 @@ class DefaultSandboxManager(
             stagingNodeDir.copyRecursively(nodeDir, overwrite = true)
             stagingNodeDir.deleteRecursively()
         }
-        regenerateProfile()
+        if (!regenerateProfile()) {
+            return@withLock AppResult.Failure(
+                AppError("BUNDLE_PROFILE_REBUILD", "cannot rebuild runtime-profile.json after node layer install"),
+            )
+        }
         Log.i(TAG, "installNodeLayer: node layer installed, profile regenerated, dsh & user-data untouched")
         AppResult.Success(Unit)
     }
 
     /**
      * 按当前实际在位的层目录（base/node/android-side 按规范序）重建
-     * runtime-profile.json 并补写哨兵——在线分步导入（先 Linux 层后 node 层）后
-     * profile 必须与磁盘现状一致，否则 verifyLayersBroken 会误判损坏。
+     * runtime-profile.json 并补写哨兵——在线分步导入（先 Linux 层后 node 层）与
+     * 离线导入（base/node 来自包、android-side 由 App 注入）后 profile 必须与
+     * 磁盘现状一致，否则 verifyLayersBroken 会误判损坏。
+     *
+     * 返回 false 表示**没能**重建（必需的 base/android-side 层不在位）：
+     * 调用方必须据此判失败，绝不允许静默 return——那会留下"profile 与磁盘现状
+     * 不一致"的半成品，用户下次启动时看到的是"运行环境缺失"而非明确错误。
      * 调用方持有 lifecycleMutex。
      */
-    private fun regenerateProfile() {
+    private fun regenerateProfile(): Boolean {
         val dir = runtimeCurrentDir()
         val base = File(dir, "base")
         val node = File(dir, "node")
         val aside = File(dir, "android-side")
-        if (!base.isDirectory || !aside.isDirectory) return
+        if (!base.isDirectory || !aside.isDirectory) {
+            Log.w(TAG, "regenerateProfile: base/android-side layer missing, profile not rebuilt")
+            return false
+        }
         val hasNode = node.isDirectory && File(node, "bin/node").isFile
         val baseSha = com.dshbox.app.sandbox.online.DirHash.sha256(base)
         val asideSha = com.dshbox.app.sandbox.online.DirHash.sha256(aside)
         val nodeSha = if (hasNode) com.dshbox.app.sandbox.online.DirHash.sha256(node) else null
         val nodeVersion = if (hasNode) {
-            // node 版本从既有 profile 声明继承（重建不改版本基线）；无 profile 时用常量。
-            val declared = runtimeProfile()?.layer("node")?.version
-                ?: com.dshbox.app.common.NodeSources.NODE_VERSION
-            declared
+            // node 版本取**实际安装版本**（层内 marker / Node 发行包版本头）——
+            // 这是 node 版本的唯一事实源。若改为继承既有 profile 的声明，换版本装
+            // node 后 profile 会继续挂着安装前的版本号，出现「设置显示 26、实际装
+            // 的是 24」的不一致。
+            //
+            // 三级回退：实际版本 → 既有 profile 声明（无 marker 的层）→ unknown。
+            // 刻意**不**回退到内置默认预设：那会把「装的是什么版本」伪装成
+            // 「默认推荐版本」。
+            NodeLayerVersion.read(node)
+                ?: runtimeProfile()?.layer("node")?.version?.takeIf { it.isNotBlank() }
+                ?: UNKNOWN_LAYER_VERSION
         } else null
         // arch 从既有 profile 继承（x86_64 模拟器装 amd64 层时不得被硬编码回 arm64）。
         val arch = runtimeProfile()?.arch?.takeIf { it.isNotBlank() } ?: "arm64"
@@ -954,7 +1124,10 @@ class DefaultSandboxManager(
             asideSha256 = asideSha, asideSizeBytes = com.dshbox.app.sandbox.online.DirHash.sizeBytes(aside),
             builtAtIsoUtc = builtAt,
         )
-        writeFileAtomically(content = profile, target = File(dir, "runtime-profile.json"))
+        if (!writeFileAtomically(content = profile, target = File(dir, "runtime-profile.json"))) {
+            Log.w(TAG, "regenerateProfile: runtime-profile.json write failed")
+            return false
+        }
         // 哨兵与重建后的声明保持一致（自愈式写回，缺则补）。
         runCatching {
             File(File(base, ".dshbox"), "layer-base.sha256").parentFile?.mkdirs()
@@ -967,6 +1140,7 @@ class DefaultSandboxManager(
             }
         }
         Log.i(TAG, "regenerateProfile: base=${baseSha.take(12)} node=${nodeSha?.take(12)} aside=${asideSha.take(12)} hasNode=$hasNode")
+        return true
     }
 
     /**
@@ -1010,7 +1184,7 @@ class DefaultSandboxManager(
      * 要么是完整新内容；[File.renameTo] 覆盖已存在的目标在部分文件系统上可能失败，
      * 此时回退为直接复制（保持与既有行为等价的可用性）。临时文件在失败路径清理。
      */
-    private fun writeFileAtomically(content: String, target: File) {
+    private fun writeFileAtomically(content: String, target: File): Boolean {
         val tmp = File(target.parentFile, "${target.name}.tmp")
         val wrote = runCatching {
             FileOutputStream(tmp).use { out ->
@@ -1022,10 +1196,11 @@ class DefaultSandboxManager(
             Log.w(TAG, "atomic write failed for ${target.name}: ${it.message}")
         }.isSuccess
         // 写入失败时不 rename：临时文件可能已被截断，宁可用旧的直接覆写路径。
-        if (wrote && tmp.renameTo(target)) return
+        if (wrote && tmp.renameTo(target)) return true
         tmp.delete()
-        runCatching { target.writeText(content) }
+        return runCatching { target.writeText(content) }
             .onFailure { Log.w(TAG, "fallback profile write failed for ${target.name}: ${it.message}") }
+            .isSuccess
     }
 
     /** True when [path] (canonical) equals or lives under [dir] (canonical). */
@@ -1052,12 +1227,18 @@ class DefaultSandboxManager(
      * 逐层做 .sha256 侧车与 profile 声明的交叉核对 + SHA-256 校验；解压到
      * staging/<layer> 并记录 sentinel；每层解压完成后立即删除层归档以压低峰值磁盘。
      * 解压失败/校验失败时 staging 由调用方 finally 清理，现有层不受影响。
+     *
+     * [requiredLayers] 是**必须由包提供**的层：缺任一层即失败。
+     * 其余层（如 android-side）**包里有就解出并校验**（侧车 SHA 照旧生效），
+     * **包里没有也不失败**——由 App 内置层在导入流程后续注入
+     * （见 [injectBundledAndroidSide]）。
      */
     private suspend fun extractStagedLayers(
         staging: File,
         archives: Map<String, File>,
         sidecars: Map<String, String>,
         profileFile: File,
+        requiredLayers: List<String> = RUNTIME_LAYER_ORDER,
     ): AppResult<Unit> {
         if (!profileFile.isFile) {
             return AppResult.Failure(
@@ -1070,12 +1251,17 @@ class DefaultSandboxManager(
             return AppResult.Failure(AppError("BUNDLE_BAD_PROFILE", "runtime-profile.json cannot be parsed",
                 userMessage = UiText.Res(R.string.bundle_bad_profile)))
         }
-        for (layer in listOf("base", "node", "android-side")) {
-            val arch = archives[layer]
-                ?: return AppResult.Failure(
+        // 必需层必须由包提供；可选层（android-side）包里有就处理，没有就跳过。
+        for (layer in requiredLayers) {
+            if (!archives.containsKey(layer)) {
+                return AppResult.Failure(
                     AppError("BUNDLE_MISSING_LAYER", "Runtime bundle missing $layer layer archive (<layer>.tar[.zst/.gz/.bz2/.xz])",
                         userMessage = UiText.Res(R.string.bundle_missing_layer, listOf(layer))),
                 )
+            }
+        }
+        for (layer in RUNTIME_LAYER_ORDER) {
+            val arch = archives[layer] ?: continue
             val inProfile = parsedProfile.layer(layer)?.sha256?.takeIf { it.isNotBlank() }
             val inSidecar = sidecars[layer]?.takeIf { it.isNotBlank() }
             if (inProfile != null && inSidecar != null && !inProfile.equals(inSidecar, ignoreCase = true)) {
@@ -1134,8 +1320,8 @@ class DefaultSandboxManager(
             // 这个挂载点必须在位。app 启动网页端 DSH 一直绑它，这里保持同口径。
             config.dshShimDir.takeIf { it.isDirectory }
                 ?.let { add("--bind=${it.absolutePath}:${Constants.DSH_LINK_SHIM_GUEST_DIR}") }
-            // 工具链缓存（pnpm store / corepack 缓存）：`dsh plugin` 走 guest 命令时同样需要，
-            // 否则 pnpm 会按默认位置把 store 写进 base 层、把 corepack 缓存写进工作区。
+            // 工具链缓存（随包 pnpm 本体 / pnpm store）：`dsh plugin` 走 guest 命令时同样需要，
+            // 否则随包 pnpm 无处释放、store 会按默认位置写进 base 层。
             config.guestCacheDir.apply { mkdirs() }
                 .let { add("--bind=${it.absolutePath}:${Constants.DSHBOX_GUEST_CACHE_DIR}") }
             add("--bind=${config.userDataDir.absolutePath}:/root/projects")
@@ -1192,6 +1378,9 @@ class DefaultSandboxManager(
             }
         }
         _dshVersion.value = dshLayer.installedVersion()
+        // 独立于版本记录广播层可用性：同版本修复时 dshVersion 不变（StateFlow 合并不发射），
+        // 这里仍要让首页摘掉「DSH 未安装」。
+        _dshLayerInstalled.value = dshLayer.isInstalled()
         // Phase 2: restart DSH outside the lock (public restartDsh locks briefly itself).
         if (outcome.changed && _sandboxState.value == SandboxState.RUNNING) {
             _dshUpdateProgress.value = "restarting DSH"
@@ -1225,6 +1414,7 @@ class DefaultSandboxManager(
             }
         }
         _dshVersion.value = dshLayer.installedVersion()
+        _dshLayerInstalled.value = dshLayer.isInstalled()
         if (outcome.changed && _sandboxState.value == SandboxState.RUNNING) {
             restartDsh()
         }
@@ -2013,6 +2203,33 @@ class DefaultSandboxManager(
 
     companion object {
         private const val TAG = "SandboxManager"
+
+        /**
+         * 运行环境本体的三层规范序（profile 的 assembly 口径）：
+         * Debian base → Node.js → android-side。
+         */
+        val RUNTIME_LAYER_ORDER = listOf("base", "node", "android-side")
+
+        /**
+         * 运行环境包**必须自带**的层。android-side 不在其中：它是 App 自有的第三层
+         * （随 APK 分发），由 [SandboxConfig.androidSideProvider] 在导入时注入；
+         * 包内自带时则以包内那份为准。
+         */
+        val REQUIRED_BUNDLE_LAYERS = listOf("base", "node")
+
+        /**
+         * 导入完成后运行环境必须齐备的层（缺一即视为导入失败，不允许带着缺层的
+         * body 上位）。
+         */
+        val REQUIRED_RUNTIME_LAYERS = listOf("base", "android-side")
+
+        /**
+         * 层版本不可判定时写入 profile 的占位值。
+         *
+         * 刻意用 "unknown" 而不是内置默认预设：版本不可判定就如实写 unknown，
+         * 绝不伪装成某个具体版本（否则界面会把「不知道」显示成「26.14.0」）。
+         */
+        const val UNKNOWN_LAYER_VERSION = "unknown"
 
         /**
          * startDsh 等待就绪的额外余量：用于健康循环首次启动超时之后的一个探测节拍

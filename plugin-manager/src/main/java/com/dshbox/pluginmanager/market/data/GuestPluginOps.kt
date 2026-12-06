@@ -29,6 +29,9 @@ data class PluginFailureVerdict(
         /** 找不到 pnpm：包管理器还没准备好。 */
         PNPM_MISSING,
 
+        /** 随包 pnpm 工具链缓存没释放到位（不是 PATH / 权限问题）。 */
+        PNPM_TOOLCHAIN_MISSING,
+
         /** 依赖的构建脚本被 pnpm 默认拦截。 */
         IGNORED_BUILDS,
 
@@ -142,6 +145,9 @@ object PnpmFailureText {
     // 属最脆的契约，收敛到一处便于上游变更时集中核对。
     private val PNPM_MISSING_RE = HostSignals.PNPM_MISSING
 
+    /** 随包 pnpm 缓存缺失；必须排在 pnpm 缺失/不可用之前。 */
+    private val PNPM_TOOLCHAIN_MISSING_RE = HostSignals.PNPM_TOOLCHAIN_MISSING
+
     /** pnpm 报告的"这些包的构建脚本被忽略了"，两种写法都要认。 */
     private val IGNORED_BUILDS_RE = HostSignals.IGNORED_BUILDS
 
@@ -202,6 +208,12 @@ object PnpmFailureText {
          *   「版本区间无匹配」——两者报同一个错误码，靠请求形态区分。
          */
     fun classify(output: String, requestedSpec: String? = null): PluginFailureVerdict? {
+        if (PNPM_TOOLCHAIN_MISSING_RE.containsMatchIn(output)) {
+            return PluginFailureVerdict(
+                PluginFailureVerdict.Kind.PNPM_TOOLCHAIN_MISSING,
+                "随包的 pnpm 还没释放到设备上（不是网络或权限问题）。完全退出应用后重新打开，让后台重新释放一次再试 / the bundled pnpm has not been unpacked on this device yet (not a network or permission problem) — fully close the app, reopen it so the toolchain cache is provisioned again, then retry",
+            )
+        }
         if (PNPM_MISSING_RE.containsMatchIn(output)) {
             return PluginFailureVerdict(
                 PluginFailureVerdict.Kind.PNPM_MISSING,

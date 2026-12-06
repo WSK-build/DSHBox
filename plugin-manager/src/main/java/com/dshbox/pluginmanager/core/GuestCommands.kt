@@ -22,8 +22,8 @@ object GuestCommands {
     /**
      * 资产目录的 bin 必须**排在 PATH 最前**。
      *
-     * 那里除了 `dsh` 还有 app 自己的 `pnpm` 包装脚本，它统一注入三件事：内置
-     * `COREPACK_HOME`（离线可用并锁版本）、随 profile 自适应的 store 位置、
+     * 那里除了 `dsh` 还有 app 自己的 `pnpm` 包装脚本，它统一注入三件事：随包 pnpm
+     * 入口（离线可用，与当前 Node 版本无关）、随 profile 自适应的 store 位置、
      * Android 必需的 copy 导入方式；**不注入 registry**，源由 DSH 面板与市场
      * 判定面各自决定。`dsh plugin` 内部会 spawn `pnpm`，若让默认 PATH 上另一个
      * pnpm 抢到（`/root/.local/share/pnpm`），pnpm 会因为 store 与 profile 里

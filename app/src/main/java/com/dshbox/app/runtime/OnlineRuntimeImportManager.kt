@@ -16,7 +16,6 @@ import com.dshbox.app.common.UiText
 import com.dshbox.app.common.coroutineFailureHandler
 import com.dshbox.app.sandbox.BundleManager
 import com.dshbox.app.sandbox.DefaultSandboxManager
-import com.dshbox.app.sandbox.DshUpdateOutcome
 import com.dshbox.app.sandbox.SandboxConfig
 import com.dshbox.app.sandbox.SandboxManager
 import com.dshbox.app.sandbox.SandboxProcessRunner
@@ -64,6 +63,15 @@ data class OnlineImportState(
     val result: AppResult<Unit>? = null,
     val cancelled: Boolean = false,
     val startedAtMs: Long = 0L,
+    /**
+     * 安装**成功**但连带动作失败时的告警（如 node 装好了、DSH 起不来）。
+     *
+     * 与 [result] 分开：result 表达本次导入的成败，warning 表达「装是装好了，
+     * 但后续起不来」——两者必须同时呈现，否则用户只看到 Success 会以为一切正常。
+     * warning 在结果收敛后**保留**（不被最终 copy 清掉），由 `clearNodeResult()`
+     * 清理。
+     */
+    val warning: UiText? = null,
 )
 
 /**
@@ -215,35 +223,47 @@ class OnlineRuntimeImportManager(
         }
     }
 
-    /** 并行探测全部 node dist 源；hasTarget=SHASUMS256 含目标 tarball 行。 */
-    suspend fun probeNodeSources(onEach: suspend (NodeDistSource, OnlineSourceProbe) -> Unit) =
-        coroutineScope {
-            val nodeArch = NodeSources.nodeArch(Build.SUPPORTED_64_BIT_ABIS.firstOrNull())
-            for (source in NodeSources.ALL) {
-                launch {
-                    val probe = probeNodeOne(source, nodeArch)
-                    withContext(Dispatchers.Main) { onEach(source, probe) }
-                }
+    /**
+     * 并行探测全部 node dist 源；hasTarget=SHASUMS256 含**目标版本**的 tarball 行。
+     *
+     * [targetVersion] 必须是精确版本号（`x.y.z`）：探测的可达性判定依赖目标
+     * tarball 是否在该源的 SHASUMS256 里列出。版本不再有隐式常量。
+     */
+    suspend fun probeNodeSources(
+        targetVersion: String,
+        onEach: suspend (NodeDistSource, OnlineSourceProbe) -> Unit,
+    ) = coroutineScope {
+        val nodeArch = NodeSources.nodeArch(Build.SUPPORTED_64_BIT_ABIS.firstOrNull())
+        for (source in NodeSources.ALL) {
+            launch {
+                val probe = probeNodeOne(source, nodeArch, targetVersion)
+                withContext(Dispatchers.Main) { onEach(source, probe) }
             }
         }
+    }
 
     private suspend fun probeNodeOne(
         source: NodeDistSource,
         nodeArch: String,
+        targetVersion: String,
     ): OnlineSourceProbe = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
-        val url = source.shasumsUrl(NodeSources.NODE_VERSION)
+        val url = source.shasumsUrl(targetVersion)
         try {
             val body = downloadText(url)
-            val tarballName = "node-v${NodeSources.NODE_VERSION}-linux-$nodeArch.tar.xz"
+            val tarballName = nodeTarballName(targetVersion, nodeArch)
             val hasTarget = body.contains(" $tarballName") || body.contains("*$tarballName")
             OnlineSourceProbe(url, true, hasTarget, System.currentTimeMillis() - startedAt)
         } catch (t: Throwable) {
-            Log.w(tag, "probe $url failed: $t")
+            Log.w(tag, "probe $url failed: ${t.message}")
             OnlineSourceProbe(url, false, false, System.currentTimeMillis() - startedAt,
                 UiText.raw(t.message ?: t.toString()))
         }
     }
+
+    /** node dist 发行包文件名：`node-v<版本>-linux-<架构>.tar.xz`。 */
+    private fun nodeTarballName(targetVersion: String, nodeArch: String): String =
+        "node-v$targetVersion-linux-$nodeArch.tar.xz"
 
     // ------------------------------------------------------- debian importing
 
@@ -585,8 +605,8 @@ class OnlineRuntimeImportManager(
             is AppResult.Failure -> return r
             is AppResult.Success -> Unit
         }
-        setStage(_debianState, R.string.online_stage_dsh)
-        provisionBundledDshBaseline(_debianState)
+        // DSH 不随 APK 分发：运行环境导入只铺 base/node/android-side，不在此处
+        // 装配 DSH 层；DSH 由新手引导或首页兜底卡独立安装。
         // 与 SandboxService 同一入口：先铺 /opt/pilot，再起沙箱；否则随后
         // startDsh() 起来时 mobile-pilot 会因挂载点缺失跳过流路由。
         startSandboxWithRelay(appContext, sandboxManager) {
@@ -603,7 +623,13 @@ class OnlineRuntimeImportManager(
 
     // --------------------------------------------------------- node importing
 
-    fun startNodeImport(sources: List<NodeDistSource>) {
+    /**
+     * 开始 node 层安装。
+     *
+     * [targetVersion] 是要装的**精确** node 版本号（`x.y.z`）：SHASUMS、tarball
+     * URL 与层内版本记录都用它。版本不再有隐式常量——调用方必须显式给出目标版本。
+     */
+    fun startNodeImport(sources: List<NodeDistSource>, targetVersion: String) {
         if (_nodeState.value.running || importBusy) return
         nodeCancelled = false
         importBusy = true
@@ -614,7 +640,7 @@ class OnlineRuntimeImportManager(
         scope.launch {
             BackgroundOps.runTracked {
                 try {
-                    val result = runCatching { runNodeImport(sources) }.getOrElse { t ->
+                    val result = runCatching { runNodeImport(sources, targetVersion) }.getOrElse { t ->
                         AppResult.Failure(AppError("ONLINE_ATTEMPT_FAILED", t.message ?: "failed",
                             userMessage = UiText.Res(R.string.online_err_node, listOf(t.message ?: ""))))
                     }
@@ -642,7 +668,10 @@ class OnlineRuntimeImportManager(
         if (!_nodeState.value.running) _nodeState.value = OnlineImportState()
     }
 
-    private suspend fun runNodeImport(sources: List<NodeDistSource>): AppResult<Unit> =
+    private suspend fun runNodeImport(
+        sources: List<NodeDistSource>,
+        targetVersion: String,
+    ): AppResult<Unit> =
         withContext(Dispatchers.IO) {
             val nodeArch = NodeSources.nodeArch(Build.SUPPORTED_64_BIT_ABIS.firstOrNull())
             setStage(_nodeState, R.string.online_stage_prepare)
@@ -664,7 +693,7 @@ class OnlineRuntimeImportManager(
             try {
                 staging.deleteRecursively(); staging.mkdirs()
                 setStage(_nodeState, R.string.online_stage_node)
-                val tarballName = "node-v${NodeSources.NODE_VERSION}-linux-$nodeArch.tar.xz"
+                val tarballName = nodeTarballName(targetVersion, nodeArch)
                 val tarball = File(staging, tarballName)
                 var lastError = "no source"
                 var assembled = false
@@ -674,10 +703,10 @@ class OnlineRuntimeImportManager(
                             userMessage = UiText.Res(R.string.online_err_cancelled)))
                     }
                     try {
-                        val shasumsText = downloadText(source.shasumsUrl(NodeSources.NODE_VERSION))
+                        val shasumsText = downloadText(source.shasumsUrl(targetVersion))
                         val expected = Shasums256.parse(shasumsText)[tarballName]
                             ?: throw IOException("SHASUMS lacks $tarballName")
-                        downloadTo(source.tarballUrl(NodeSources.NODE_VERSION, nodeArch), tarball)
+                        downloadTo(source.tarballUrl(targetVersion, nodeArch), tarball)
                         if (!bundleManager.verifySha256(tarball, expected)) throw IOException("tarball sha mismatch")
                         val raw = File(staging, "node-raw").apply { deleteRecursively(); mkdirs() }
                         when (val r = bundleManager.extractTarGz(tarball, raw)) {
@@ -686,17 +715,12 @@ class OnlineRuntimeImportManager(
                         }
                         val inner = raw.listFiles()?.firstOrNull { it.isDirectory }
                             ?: throw IOException("unexpected node tarball layout")
-                        val nodeDir = File(staging, "node").apply { deleteRecursively(); mkdirs() }
-                        for (child in inner.listFiles() ?: emptyArray()) {
-                            if (!child.renameTo(File(nodeDir, child.name))) {
-                                child.copyRecursively(File(nodeDir, child.name), overwrite = true)
-                            }
-                        }
+                        val nodeDir = File(staging, "node")
+                        // 组装器负责把 inner 的内容搬进 nodeDir 并写 env/marker；
+                        // 不能先在这里搬一次再让组装器从已搬空的 inner 复制。
+                        NodeLayerAssembler.assemble(inner, nodeDir, targetVersion)
+                        // inner 已被组装器搬空/移走，raw 只剩余壳，统一清理。
                         raw.deleteRecursively()
-                        File(File(nodeDir, ".dshbox/env.d").apply { mkdirs() }, "node.sh").writeText(
-                            "# L1 node (Node runtime is bound at /usr/local in the guest)\n" +
-                                "export NODE_BIN=\"@NODE_BIN@\"\n",
-                        )
                         assembled = true
                         break
                     } catch (t: Throwable) {
@@ -714,10 +738,8 @@ class OnlineRuntimeImportManager(
                     is AppResult.Failure -> return@withContext r
                     is AppResult.Success -> Unit
                 }
-                if (!File(config.runtimeDir, "runtime-current/dsh").isDirectory) {
-                    setStage(_nodeState, R.string.online_stage_dsh)
-                    provisionBundledDshBaseline(_nodeState)
-                }
+                // DSH 不随 APK 分发；node 层导入后由新手引导/首页兜底卡独立安装，
+                // 此处不展示也不执行 DSH 层的装配步骤。
                 // 同 Debian 路径：通道先于 DSH 就绪，避免全新安装首次预览 404。
                 startSandboxWithRelay(appContext, sandboxManager) {
                     recheckDeveloperAccess(appContext, sandboxManager, config.runtimeDir)
@@ -726,6 +748,19 @@ class OnlineRuntimeImportManager(
                     val dsh = sandboxManager.startDsh()
                     if (dsh is AppResult.Failure) {
                         appendLog(_nodeState, "· dsh start failed: ${dsh.error.message}")
+                        // node 装好了、但 DSH 起不来 —— 这是一条**独立**于导入成败的
+                        // 告警（导入本身是成功的）。仅当 DSH 层确实在位时才提示：
+                        // 新手引导的 node 步里 DSH 还没装，起不来是预期状态，
+                        // 报「版本可能不兼容」是误报。
+                        if (NodeImportGuidance.shouldWarnDshStartFailure(
+                                dshLayerInstalled = sandboxManager.isDshLayerInstalled(),
+                                dshStartFailed = true,
+                            )
+                        ) {
+                            _nodeState.value = _nodeState.value.copy(
+                                warning = UiText.Res(R.string.online_node_dsh_start_failed),
+                            )
+                        }
                     }
                 }
                 AppResult.Success(Unit)
@@ -770,52 +805,19 @@ class OnlineRuntimeImportManager(
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date())
 
-    private suspend fun provisionBundledDshBaseline(state: MutableStateFlow<OnlineImportState>) {
-        val entries = runCatching { appContext.assets.list("dsh") }.getOrNull() ?: return
-        val tarball = entries.firstOrNull { it.endsWith(".tar.zst") }
-            ?: entries.firstOrNull { it.endsWith(".tar.gz") } ?: return
-        val version = tarball.removeSuffix(".tar.zst").removeSuffix(".tar.gz").removeSuffix("-patched")
-        val out = File(cacheDir, "online-dsh-baseline-$version.tar")
-        try {
-            appContext.assets.open("dsh/$tarball").use { input ->
-                out.outputStream().use { output -> input.copyTo(output) }
-            }
-            val sha = if (entries.contains("$tarball.sha256")) {
-                appContext.assets.open("dsh/$tarball.sha256").use {
-                    it.readBytes().decodeToString().trim().split(Regex("\\s+")).firstOrNull()
-                }
-            } else null
-            when (val r = sandboxManager.updateDsh(out, sha, version)) {
-                is AppResult.Success<DshUpdateOutcome> ->
-                    appendLog(state, "· dsh baseline: ${if (r.value.changed) "installed ${r.value.version}" else "kept ${r.value.version}"}")
-                is AppResult.Failure ->
-                    appendLog(state, "· dsh baseline provision failed: ${r.error.message}")
-            }
-        } catch (t: Throwable) {
-            appendLog(state, "· dsh baseline read failed: ${t.message}")
-        } finally {
-            out.delete()
-        }
-    }
-
     private suspend fun prepareAndroidSide(staging: File): Boolean = withContext(Dispatchers.IO) {
+        // android-side 是 App 自有层：统一走 AndroidSideProvider（当前 APK 资产、
+        // 侧车 SHA 校验、bin/proot 形态校验），不再优先复制 runtime-current 里
+        // 可能损坏/残缺的旧副本，也不在这里另写一份无校验的资产解包逻辑。
+        val source = AndroidSideProvider(appContext, config.appFilesDir).stagedLayer()
+            ?: return@withContext false
         val dest = File(staging, "android-side")
-        val existing = File(config.runtimeDir, "runtime-current/android-side")
-        if (existing.isDirectory) {
-            existing.copyRecursively(dest, overwrite = true)
-            return@withContext dest.isDirectory
+        dest.deleteRecursively()
+        if (!source.copyRecursively(dest, overwrite = true) || !File(dest, "bin/proot").isFile) {
+            dest.deleteRecursively()
+            return@withContext false
         }
-        return@withContext runCatching {
-            val names = appContext.assets.list("runtime") ?: return@runCatching false
-            val asset = names.firstOrNull { it.startsWith("android-side.tar.") } ?: return@runCatching false
-            val tmp = File(staging, "_aside.tar")
-            appContext.assets.open("runtime/$asset").use { input ->
-                tmp.outputStream().use { output -> input.copyTo(output) }
-            }
-            val r = bundleManager.extractTarGz(tmp, dest)
-            tmp.delete()
-            r is AppResult.Success && dest.isDirectory
-        }.getOrDefault(false)
+        true
     }
 
     /** 宿主侧安装期补齐：替代设备上不可行的 dpkg configure。 */

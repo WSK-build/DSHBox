@@ -3,7 +3,7 @@
 manifest_version=1
 suite=trixie
 arch=arm64
-generated_at=2026-09-13
+generated_at=2026-12-04
 
 [packages]
 adduser
@@ -36,6 +36,7 @@ init-system-helpers
 less
 libacl1
 libapt-pkg7.0
+libatomic1
 libattr1
 libaudit-common
 libaudit1
@@ -159,7 +160,6 @@ sysvinit-utils
 tar
 tzdata
 unzip
-usr-is-merged
 util-linux
 wget
 xz-utils

@@ -1,10 +1,8 @@
 package com.dshbox.app.ui.onboarding
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,11 +14,9 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,57 +33,59 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dshbox.app.R
 import com.dshbox.app.common.AppResult
 import com.dshbox.app.common.DebianSources
+import com.dshbox.app.common.NodePresets
 import com.dshbox.app.common.NodeSources
 import com.dshbox.app.runtime.OnlineImportState
 import com.dshbox.app.runtime.OnlineRuntimeImportManager
+import com.dshbox.app.runtime.RuntimeUpdateManager
 import com.dshbox.app.sandbox.RuntimeProfile
 import com.dshbox.app.sandbox.SandboxConfig
 import com.dshbox.app.sandbox.SandboxManager
-import com.dshbox.app.common.R as CommonR
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.min
 
-/** 引导的五页。 */
-private enum class OnboardingPage { WELCOME, DEBIAN, NODE, WEBVIEW, DONE }
+/** 引导的四页。 */
+private enum class OnboardingPage { WELCOME, DEBIAN, NODE, DSH, DONE }
 
-/** 引导的两层（DSH 随 APK 打包，不参与安装）。 */
-internal enum class OnboardingLayer { DEBIAN, NODE }
+/** 引导的三层：Debian、Node.js、DSH（DSH 为独立 Agent 层）。 */
+internal enum class OnboardingLayer { DEBIAN, NODE, DSH }
 
 /** 层状态机：待安装 / 安装中 / 已就绪 / 失败 / 已跳过。 */
 internal enum class OnboardingLayerStatus { PENDING, INSTALLING, DONE, FAILED, SKIPPED }
 
 /**
- * 新手引导根组合：五页状态机（欢迎 → Debian 层 → Node 层 → WebView 检测 → 结束页）。
+ * 新手引导根组合：四页状态机（欢迎 → Debian → Node → DSH → 结束页）。
  *
- * 只负责编排与状态归属，不碰底层安装能力：探测/安装/取消全部经
- * [OnlineRuntimeImportManager]（其安装跑在独立作用域，离开页面不中断）；层是否已
- * 安装一律以 manager 的实时文件系统探测为准，两页共享一份状态，避免
- * Node 页与 Debian 页各自缓存漂移。WebView 检测页只读内核版本信息并给出建议，
- * 不参与层状态机，也不阻塞出口。
+ * Debian/Node 的探测/安装/取消经 [OnlineRuntimeImportManager]；DSH 作为独立 Agent
+ * 层，经 [RuntimeUpdateManager] 使用现有 npm 源安装，二者安装都跑在管理器自有作用域，
+ * 离开页面不中断。层是否就绪以管理器/文件系统现探结果为准；DSH 额外消费
+ * dshLayerInstalled，避免同版本残层修复后版本记录不变导致状态不刷新。
  *
- * 出口语义两分：右上角「跳过引导」结束整个引导并取消在途安装（用户明说不装）；
- * 底部「下一步」只跳过当前层（后台安装继续），由后置页阻塞卡或结束页兜底承载。
+ * 当前引导包含 DSH 步骤，但 DSH 的“是否再次展示引导”**不参与启动门控**：
+ * DSH 是可选 Agent，跳过 DSH 只影响本次流程，下一次启动由首页 DSH 卡兜底；
+ * Debian/Node 未就绪才会重新进入引导。若要改变这一语义，需同时改门控。
+ *
+ * 出口语义两分：右上角「跳过引导」结束整个引导并取消在途安装；底部「下一步」只跳过
+ * 当前层（后台安装继续），由后置页阻塞卡或结束页兜底承载。
  */
 @Composable
 fun OnboardingFlow(
     sandboxManager: SandboxManager,
     importManager: OnlineRuntimeImportManager,
+    runtimeUpdateManager: RuntimeUpdateManager,
     sandboxConfig: SandboxConfig,
     onFinish: () -> Unit,
     modifier: Modifier = Modifier,
@@ -95,10 +93,13 @@ fun OnboardingFlow(
     var page by remember { mutableStateOf(OnboardingPage.WELCOME) }
     var debianStatus by remember { mutableStateOf(OnboardingLayerStatus.PENDING) }
     var nodeStatus by remember { mutableStateOf(OnboardingLayerStatus.PENDING) }
+    var dshStatus by remember { mutableStateOf(OnboardingLayerStatus.PENDING) }
     // 探测中的上报：源区骨架用。真正发起探测的协程在安装页内，随页取消。
     var debianProbing by remember { mutableStateOf(false) }
     var nodeProbing by remember { mutableStateOf(false) }
     var showSkipDialog by remember { mutableStateOf(false) }
+    // 新手引导只装默认推荐版本（26.14.0）：不展示版本选择、不提供回退、
+    // 不静默切换。版本回退/兼容仅面向老用户在设置页里做。
     // 宿主回调：跳过与完成都终结引导，仅上报，不在此处写标志（由挂载点统一写）。
     val finish by rememberUpdatedState(onFinish)
     // 阻塞卡上的「返回安装」需要异步探一次文件系统，故取一个组合作用域发起。
@@ -106,6 +107,8 @@ fun OnboardingFlow(
 
     val debianState = importManager.debianState.collectAsState().value
     val nodeState = importManager.nodeState.collectAsState().value
+    val dshInstallState = runtimeUpdateManager.installState.collectAsState().value
+    val dshInstalled = sandboxManager.dshLayerInstalled.collectAsState().value
     // 源名/源说明是 UiText，须在非组合的 nameOf 回调里解析：用成员函数 asString(context)
     // （组合内的 @Composable 重载不能出现在普通 lambda 中）。
     val context = LocalContext.current
@@ -128,15 +131,28 @@ fun OnboardingFlow(
         )
     }
 
-    // 系统返回键逐页接管：欢迎页吞掉返回（引导尚未开始，无处可退）；两层安装页
-    // 各自回上一页（与「返回」按钮同语义）；WebView 页回 Node 页；结束页退出引导
-    // （等同「进入 DSHBox」）。
+    // DSH 是独立 Agent 层：安装状态由 RuntimeUpdateManager 提供，层是否完整由
+    // sandboxManager.dshLayerInstalled 的现探结果决定（同版本残层修复后版本号可能不变）。
+    LaunchedEffect(dshInstalled, dshInstallState.running, dshInstallState.result) {
+        dshStatus = when {
+            dshInstalled -> OnboardingLayerStatus.DONE
+            dshInstallState.running -> OnboardingLayerStatus.INSTALLING
+            dshInstallState.result is AppResult.Failure -> OnboardingLayerStatus.FAILED
+            // 用户点重试会清空失败结果；状态随之回到待安装，页面才能重新探测。
+            dshStatus == OnboardingLayerStatus.FAILED && dshInstallState.result == null ->
+                OnboardingLayerStatus.PENDING
+            else -> dshStatus
+        }
+    }
+
+    // 系统返回键逐页接管：欢迎页吞掉返回（引导尚未开始，无处可退）；三层安装页
+    // 各自回上一页（与「返回」按钮同语义）；结束页退出引导。
     BackHandler(enabled = true) {
         when (page) {
             OnboardingPage.WELCOME -> Unit
             OnboardingPage.DEBIAN -> page = OnboardingPage.WELCOME
             OnboardingPage.NODE -> page = OnboardingPage.DEBIAN
-            OnboardingPage.WEBVIEW -> page = OnboardingPage.NODE
+            OnboardingPage.DSH -> page = OnboardingPage.NODE
             OnboardingPage.DONE -> finish()
         }
     }
@@ -159,6 +175,7 @@ fun OnboardingFlow(
                 desc = stringResource(R.string.onboarding_debian_desc),
                 debianStatus = debianStatus,
                 nodeStatus = nodeStatus,
+                dshStatus = dshStatus,
                 activeLayer = OnboardingLayer.DEBIAN,
                 activeProbing = debianProbing,
                 onProbingChange = { debianProbing = it },
@@ -184,11 +201,13 @@ fun OnboardingFlow(
             )
 
             OnboardingPage.NODE -> OnboardingInstallPage(
-                step = OnboardingTotalSteps,
+                step = 2,
+                // 新手引导保持原有简洁风格：只装默认推荐版本，不展示版本选择。
                 title = stringResource(R.string.onboarding_node_title),
                 desc = stringResource(R.string.onboarding_node_desc),
                 debianStatus = debianStatus,
                 nodeStatus = nodeStatus,
+                dshStatus = dshStatus,
                 activeLayer = OnboardingLayer.NODE,
                 activeProbing = nodeProbing,
                 onProbingChange = { nodeProbing = it },
@@ -196,10 +215,14 @@ fun OnboardingFlow(
                 sources = NodeSources.ALL,
                 urlOf = { it.url },
                 nameOf = { it.name.asString(context) },
-                onProbe = { cb -> importManager.probeNodeSources(cb) },
+                onProbe = { cb ->
+                    // 引导主路径固定默认预设（26.14.0）：不让新用户做版本选择，
+                    // 也不在引导里提供回退；失败只重试。
+                    importManager.probeNodeSources(NodePresets.DEFAULT.version, cb)
+                },
                 onStart = { ordered ->
                     nodeStatus = OnboardingLayerStatus.INSTALLING
-                    importManager.startNodeImport(ordered)
+                    importManager.startNodeImport(ordered, NodePresets.DEFAULT.version)
                 },
                 blockedText = nodeBlockedText(debianStatus = debianStatus, debianRunning = debianState.running),
                 onBlockedAction = {
@@ -217,15 +240,24 @@ fun OnboardingFlow(
                 onBack = { page = OnboardingPage.DEBIAN },
                 onNext = {
                     nodeStatus = OnboardingLayerStatus.SKIPPED
-                    page = OnboardingPage.WEBVIEW
+                    page = OnboardingPage.DSH
                 },
-                onContinue = { page = OnboardingPage.WEBVIEW },
+                onContinue = { page = OnboardingPage.DSH },
                 onSkip = { showSkipDialog = true },
             )
 
-            OnboardingPage.WEBVIEW -> OnboardingWebviewPage(
+            OnboardingPage.DSH -> OnboardingDshPage(
+                step = 3,
+                debianStatus = debianStatus,
+                nodeStatus = nodeStatus,
+                dshStatus = dshStatus,
+                runtimeUpdateManager = runtimeUpdateManager,
+                sandboxManager = sandboxManager,
                 onBack = { page = OnboardingPage.NODE },
-                onNext = { page = OnboardingPage.DONE },
+                onNext = {
+                    if (!dshInstalled) dshStatus = OnboardingLayerStatus.SKIPPED
+                    page = OnboardingPage.DONE
+                },
                 onContinue = { page = OnboardingPage.DONE },
                 onSkip = { showSkipDialog = true },
             )
@@ -233,13 +265,15 @@ fun OnboardingFlow(
             OnboardingPage.DONE -> DonePage(
                 debianStatus = debianStatus,
                 nodeStatus = nodeStatus,
+                dshStatus = dshStatus,
                 onEnter = { finish() },
             )
         }
     }
 
     if (showSkipDialog) {
-        val busy = debianState.running || nodeState.running || debianProbing || nodeProbing
+        val busy = debianState.running || nodeState.running || dshInstallState.running ||
+            debianProbing || nodeProbing
         if (busy) {
             // 在途任务：弹确认框。破坏性出口「跳过并进入」放在 confirmButton 位，
             // 非破坏性的「继续配置」放在 dismissButton 位；未显式指定初始焦点，
@@ -251,7 +285,7 @@ fun OnboardingFlow(
                 confirmButton = {
                     TextButton(onClick = {
                         showSkipDialog = false
-                        cancelAll(importManager)
+                        cancelAll(importManager, runtimeUpdateManager)
                         finish()
                     }) {
                         Text(stringResource(R.string.onboarding_skip_dialog_confirm))
@@ -267,7 +301,7 @@ fun OnboardingFlow(
             // 无在途任务：跳过即退出，无需确认。副作用移出组合体执行。
             LaunchedEffect(Unit) {
                 showSkipDialog = false
-                cancelAll(importManager)
+                cancelAll(importManager, runtimeUpdateManager)
                 finish()
             }
         }
@@ -323,7 +357,7 @@ private fun WelcomePage(onStart: () -> Unit, onSkip: () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = OnboardingContentMaxWidth)
-                    .padding(bottom = 24.dp),
+                    .padding(top = 48.dp, bottom = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
@@ -345,21 +379,6 @@ private fun WelcomePage(onStart: () -> Unit, onSkip: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                FeatureRow(
-                    icon = CommonR.drawable.ic_archive,
-                    title = stringResource(R.string.onboarding_feature_local_title),
-                    desc = stringResource(R.string.onboarding_feature_local_desc),
-                )
-                FeatureRow(
-                    icon = CommonR.drawable.ic_lock,
-                    title = stringResource(R.string.onboarding_feature_privacy_title),
-                    desc = stringResource(R.string.onboarding_feature_privacy_desc),
-                )
-                FeatureRow(
-                    icon = CommonR.drawable.ic_world,
-                    title = stringResource(R.string.onboarding_feature_network_title),
-                    desc = stringResource(R.string.onboarding_feature_network_desc),
-                )
             }
         }
 
@@ -376,64 +395,35 @@ private fun WelcomePage(onStart: () -> Unit, onSkip: () -> Unit) {
     }
 }
 
-@Composable
-private fun FeatureRow(icon: Int, title: String, desc: String) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        Icon(
-            imageVector = ImageVector.vectorResource(icon),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = desc,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
 /**
- * 结束页双态：两层就绪 = 对勾环 + 两步启动指引；否则 = 灰警示环 + 缺失层兜底文案。
- * 就绪与否直接读根组合持有的实时层状态（文件系统事实优先），后台仍在装的会随
- * 状态自愈为就绪态，不必在本页二次探测。
+ * 结束页：三层状态摘要 + 单一入口。就绪与否直接读根组合持有的实时层状态；
+ * 后台仍在安装的层会随状态自愈。这里不再使用巨型通用对勾/警告图标。
  */
 @Composable
 private fun DonePage(
     debianStatus: OnboardingLayerStatus,
     nodeStatus: OnboardingLayerStatus,
+    dshStatus: OnboardingLayerStatus,
     onEnter: () -> Unit,
 ) {
     val ready = debianStatus == OnboardingLayerStatus.DONE &&
-        nodeStatus == OnboardingLayerStatus.DONE
+        nodeStatus == OnboardingLayerStatus.DONE &&
+        dshStatus == OnboardingLayerStatus.DONE
     val separator = stringResource(R.string.onboarding_list_separator)
-    // 未就绪分两档：安装中（后台推进，完成即自动就绪）与尚未安装/失败/已跳过。
     val installing = buildList {
-        if (debianStatus == OnboardingLayerStatus.INSTALLING) {
-            add(stringResource(R.string.onboarding_layer_debian))
-        }
-        if (nodeStatus == OnboardingLayerStatus.INSTALLING) {
-            add(stringResource(R.string.onboarding_layer_node))
-        }
+        if (debianStatus == OnboardingLayerStatus.INSTALLING) add(stringResource(R.string.onboarding_layer_debian))
+        if (nodeStatus == OnboardingLayerStatus.INSTALLING) add(stringResource(R.string.onboarding_layer_node))
+        if (dshStatus == OnboardingLayerStatus.INSTALLING) add(stringResource(R.string.onboarding_layer_dsh))
     }.joinToString(separator)
     val missing = buildList {
-        if (debianStatus != OnboardingLayerStatus.DONE &&
-            debianStatus != OnboardingLayerStatus.INSTALLING
-        ) {
+        if (debianStatus != OnboardingLayerStatus.DONE && debianStatus != OnboardingLayerStatus.INSTALLING) {
             add(stringResource(R.string.onboarding_layer_debian))
         }
-        if (nodeStatus != OnboardingLayerStatus.DONE &&
-            nodeStatus != OnboardingLayerStatus.INSTALLING
-        ) {
+        if (nodeStatus != OnboardingLayerStatus.DONE && nodeStatus != OnboardingLayerStatus.INSTALLING) {
             add(stringResource(R.string.onboarding_layer_node))
+        }
+        if (dshStatus != OnboardingLayerStatus.DONE && dshStatus != OnboardingLayerStatus.INSTALLING) {
+            add(stringResource(R.string.onboarding_layer_dsh))
         }
     }.joinToString(separator)
 
@@ -447,61 +437,57 @@ private fun DonePage(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = OnboardingContentMaxWidth)
-                    .padding(top = 48.dp, bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(top = 32.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                DoneRing(ready = ready)
-                Text(
-                    text = if (ready) {
-                        stringResource(R.string.onboarding_done_title)
-                    } else {
-                        stringResource(R.string.onboarding_done_partial_title)
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = if (ready) {
-                        stringResource(R.string.onboarding_done_sub)
-                    } else {
-                        buildList {
-                            if (missing.isNotEmpty()) {
-                                add(
-                                    stringResource(R.string.onboarding_done_partial_msg, missing),
-                                )
-                            }
-                            if (installing.isNotEmpty()) {
-                                add(
-                                    stringResource(
-                                        R.string.onboarding_done_installing_fmt,
-                                        installing,
-                                    ),
-                                )
-                            }
-                        }.joinToString(" ")
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (ready) {
-                    HintCard(
-                        number = 1,
-                        title = stringResource(R.string.onboarding_done_hint1_title),
-                        desc = stringResource(R.string.onboarding_done_hint1_desc),
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_splash_mark),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(MaterialTheme.shapes.medium),
                     )
-                    HintCard(
-                        number = 2,
-                        title = stringResource(R.string.onboarding_done_hint2_title),
-                        desc = stringResource(R.string.onboarding_done_hint2_desc),
-                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (ready) {
+                                stringResource(R.string.onboarding_done_title)
+                            } else {
+                                stringResource(R.string.onboarding_done_partial_title)
+                            },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (ready) {
+                                stringResource(R.string.onboarding_done_sub)
+                            } else {
+                                buildList {
+                                    if (missing.isNotEmpty()) {
+                                        add(stringResource(R.string.onboarding_done_partial_msg, missing))
+                                    }
+                                    if (installing.isNotEmpty()) {
+                                        add(stringResource(R.string.onboarding_done_installing_fmt, installing))
+                                    }
+                                }.joinToString(" ")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+                LayerStack(
+                    debianStatus = debianStatus,
+                    nodeStatus = nodeStatus,
+                    activeLayer = null,
+                    dshStatus = dshStatus,
+                )
             }
         }
 
@@ -514,70 +500,6 @@ private fun DonePage(
                 .padding(vertical = 12.dp),
         ) {
             Text(stringResource(R.string.onboarding_done_enter))
-        }
-    }
-}
-
-/** 结束页图形：就绪 = 品牌对勾环；未就绪 = 灰警示环。 */
-@Composable
-private fun DoneRing(ready: Boolean) {
-    val icon = if (ready) CommonR.drawable.ic_circle_check else CommonR.drawable.ic_alert_triangle
-    val tint = if (ready) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(
-        shape = CircleShape,
-        color = Color.Transparent,
-        border = BorderStroke(3.dp, tint),
-    ) {
-        Box(modifier = Modifier.size(88.dp), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = ImageVector.vectorResource(icon),
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(44.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun HintCard(number: Int, title: String, desc: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(modifier = Modifier.padding(16.dp)) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
-            ) {
-                Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = number.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = desc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }
@@ -606,12 +528,17 @@ private fun nodeBlockedText(
     }
 }
 
-/** 结束整个引导：取消两层在途安装并清结果（用户明确表示不装）。 */
-private fun cancelAll(importManager: OnlineRuntimeImportManager) {
+/** 结束整个引导：取消三层在途安装并清结果。 */
+private fun cancelAll(
+    importManager: OnlineRuntimeImportManager,
+    runtimeUpdateManager: RuntimeUpdateManager,
+) {
     importManager.cancelDebianImport()
     importManager.cancelNodeImport()
     importManager.clearDebianResult()
     importManager.clearNodeResult()
+    runtimeUpdateManager.cancelDshInstall()
+    runtimeUpdateManager.clearInstallResult()
 }
 
 /**

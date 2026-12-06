@@ -118,10 +118,10 @@ class SandboxProcessRunner(
         dshDir: String? = null,
         shimHostDir: String? = null,
         /**
-         * 工具链缓存的宿主目录，绑定到 guest `/opt/dshbox-cache`（pnpm store 与
-         * corepack 内置缓存都在其中）。pnpm 垫片按挂载点判存，漏绑时静默退回
-         * 工作区位、内置缓存随之失效——所以 dsh 角色必须与 guest 命令通道同口径
-         * 绑定。空/不存在则不绑。
+         * 工具链缓存的宿主目录，绑定到 guest `/opt/dshbox-cache`（随包 pnpm 本体与
+         * pnpm store 都在其中）。pnpm 垫片按挂载点判存，漏绑时随包 pnpm 找不到、
+         * store 退回工作区——所以 dsh 角色必须与 guest 命令通道同口径绑定。
+         * 空/不存在则不绑。
          */
         guestCacheHostDir: String? = null,
         /**

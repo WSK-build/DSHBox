@@ -59,4 +59,39 @@ class DshStatusTextTest {
             dshStatusTextRes(dshReady = true, dshError = false, dshUnresponsive = false, dshStarting = true),
         )
     }
+
+    /**
+     * DSH 层未安装时显示「DSH 未安装」，**不是**「DSH 已停止」——
+     * 后者会让用户以为 DSH 装好了只是没跑起来。未安装档优先级最高，压过其余全部。
+     */
+    @Test
+    fun notInstalledOutranksEveryOtherTier() {
+        assertEquals(
+            R.string.home_dsh_not_installed,
+            dshStatusTextRes(
+                dshReady = false, dshError = false, dshUnresponsive = false,
+                dshStarting = false, dshInstalled = false,
+            ),
+        )
+        assertEquals(
+            R.string.home_dsh_not_installed,
+            dshStatusTextRes(
+                dshReady = true, dshError = true, dshUnresponsive = true,
+                dshStarting = true, dshInstalled = false,
+            ),
+        )
+    }
+
+    /** 默认（dshInstalled = true）时既有映射不变——老调用方零改动。 */
+    @Test
+    fun installedKeepsLegacyMapping() {
+        assertEquals(
+            R.string.home_dsh_stopped,
+            dshStatusTextRes(dshReady = false, dshError = false, dshUnresponsive = false, dshStarting = false),
+        )
+        assertEquals(
+            R.string.home_dsh_ready,
+            dshStatusTextRes(dshReady = true, dshError = false, dshUnresponsive = false, dshStarting = false),
+        )
+    }
 }

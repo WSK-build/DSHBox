@@ -69,6 +69,18 @@ data class SandboxConfig(
      * 缺省主实例——未接线的调用方（测试等）行为与单实例模型一致。
      */
     val activeDshInstanceProvider: () -> DshInstance = { DshInstance.MAIN },
+    /**
+     * App 内置 android-side 层的取用口：返回一个**已就绪的层目录**（含
+     * `bin/proot`、`lib/`、`libexec/proot/loader` 与 `.dshbox/env.d/android-side.sh`），
+     * 或 null 表示取不到。
+     *
+     * android-side 是 App 自有的第三层（随 APK 分发），**不属于**用户导入的
+     * 运行环境包：离线包只带 base + node，缺的那一层由 App 在导入时注入暂存区。
+     *
+     * 装配由 app 层提供（它才拿得到 APK assets），sandbox-manager 不持有
+     * Android Context——本回调是二者之间唯一的接缝，也让它可被 JVM 单测替换。
+     */
+    val androidSideProvider: suspend () -> File? = { null },
 ) {
     val runtimeDir: File = File(appFilesDir, "runtime")
     val sandboxDir: File = File(appFilesDir, "sandbox")
@@ -86,12 +98,12 @@ data class SandboxConfig(
     val npmCacheDir: File = File(appCacheDir ?: appFilesDir, "npm-cache")
 
     /**
-     * guest 侧「工具链缓存」挂载点的宿主目录（pnpm 的 store、corepack 缓存、
+     * guest 侧「工具链缓存」挂载点的宿主目录（随包 pnpm 本体、pnpm 的 store、
      * pnpm 镜像源覆盖文件），绑定到 guest 的 `/opt/dshbox-cache`。
      *
      * 放在 appFilesDir 下而非 `user-data`：与 [dshShimDir] 同理 —— 不进用户可见的工作区、
      * 不进备份范围。这个挂载点解决两处落盘问题：
-     *  - corepack 默认把 pnpm 二进制缓存放 `$HOME` → 会落进**工作区**（约 20 MB 量级）；
+     *  - 随包 pnpm 本体的释放目录放在这里，不占工作区（约 20 MB 量级）；
      *  - pnpm 默认把内容寻址 store 放 `$HOME/.local/share/pnpm` → 会落进 **base 层**：
      *    既不在 Files 页可见，也不在清理规则覆盖范围内（与当年 npm 缓存膨胀 446MB 同类）。
      * 终端与 guest 命令都会绑它；宿主目录在绑定时 mkdirs 创建。

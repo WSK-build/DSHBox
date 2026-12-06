@@ -7,12 +7,16 @@
     <string name="bundle_empty">压缩包内没有文件</string>
     <string name="bundle_sandbox_running">沙箱正在运行，请先停止后再执行此操作</string>
     <string name="dsh_start_need_node">请先导入 node 层（设置 → 在线导入运行环境包 → 在线导入 node 层）</string>
+    <string name="dsh_start_need_dsh">DSH 尚未安装。请先安装 DSH（设置 → 更新 DSH → 在线更新 / 离线导入）。</string>
     <string name="bundle_unsafe_path_rel">压缩包包含非法路径（..），已拦截：%1$s</string>
     <string name="bundle_unsafe_path_escape">压缩包路径越界，已拦截：%1$s</string>
     <string name="bundle_no_profile">运行环境包缺少 runtime-profile.json（无法校验层完整性，已拒绝导入）</string>
     <string name="bundle_no_base_snapshot">运行环境包缺少 base 层（快照布局需 base/ 目录；层归档布局需 &lt;layer&gt;.tar[.zst/.gz/.bz2/.xz]）</string>
     <string name="bundle_no_base">运行环境包缺少 base 层</string>
     <string name="bundle_bad_profile">runtime-profile.json 无法解析</string>
+    <string name="bundle_no_android_side">运行环境包内没有 android-side 层，且 App 内置层不可用；导入已拒绝</string>
+    <string name="bundle_missing_required_layers">运行环境包缺少必需层：%1$s</string>
+    <string name="bundle_profile_rebuild_failed">导入后未能重建运行环境描述文件；运行环境本体已替换，但描述文件与磁盘上的层不一致</string>
     <string name="bundle_missing_layer">运行环境包缺少 %1$s 层归档（&lt;layer&gt;.tar[.zst/.gz/.bz2/.xz]）</string>
     <string name="bundle_sha_sidecar_mismatch">层 %1$s 的 .sha256 侧车与 runtime-profile.json 声明不一致</string>
     <string name="bundle_sha_mismatch">层 %1$s SHA-256 校验失败</string>

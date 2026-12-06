@@ -19,10 +19,12 @@ data class NodeDistSource(
 }
 
 object NodeSources {
-    /** node 层版本基线（与 runtime-bundle/build_node.sh / RUNTIME_LAYERS.md 一致，随版本更新）。 */
-    const val NODE_VERSION = "24.19.0"
-
-    /** APK ABI → node dist 架构名（模拟器 x86_64 对应 x64）。 */
+    /**
+     * APK ABI → node dist 架构名（x86_64 设备对应 x64）。
+     *
+     * node 的**版本**不由本对象决定：可选版本见 [NodePresets]，且探测/安装
+     * 必须显式带上目标版本（没有隐式的单一常量）。
+     */
     fun nodeArch(supportedAbi: String?): String = when (supportedAbi) {
         "x86_64" -> "x64"
         else -> "arm64"

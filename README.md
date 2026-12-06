@@ -8,7 +8,7 @@
 [![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)](https://github.com/WSK-build/DSHBox/releases/latest)
 [![Architecture](https://img.shields.io/badge/Architecture-ARM64-0091BD?logo=arm&logoColor=white)](https://github.com/WSK-build/DSHBox)
 [![License](https://img.shields.io/github/license/WSK-build/DSHBox)](https://github.com/WSK-build/DSHBox/blob/main/LICENSE)
-[![Build Status](https://github.com/WSK-build/DSHBox/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/WSK-build/DSHBox/actions/workflows/android.yml)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/WSK-build/DSHBox/android.yml?branch=main)](https://github.com/WSK-build/DSHBox/actions/workflows/android.yml)
 [![Download APK](https://img.shields.io/badge/Download-APK-2EA44F?logo=github)](https://github.com/WSK-build/DSHBox/releases/latest)
 [![Community Discussion](https://img.shields.io/badge/DSH-Community%20Discussion-8250DF?logo=github)](https://github.com/deepseek-ai/deepseek-harness/discussions/5801)
 [![Website](https://img.shields.io/badge/Website-Official%20Site-10A37F?logo=github&logoColor=white)](https://wsk-build.github.io/DSHBox/)
@@ -26,9 +26,9 @@
 | 系统要求 | Android 10+ · ARM64 |
 | 权限 | 日常使用无需 Root · 无需 Termux；开发者模式中的 Root 通道为可选能力 |
 | 发布版本 | **系统 WebView 版**：APK 较小，复用手机系统 WebView；**内置 Gecko 版**：随包提供 GeckoView 158，不依赖系统 WebView |
-| 本地运行 | 在移动端装配 PRoot + Debian 沙箱，内置 Node.js 与 DSH `0.2.2-rc.2` 运行层，本地运行 DSH |
+| 本地运行 | 在移动端装配 PRoot + Debian 沙箱，按引导依次获取 Debian / Node.js 运行层与独立 DSH 层，本地运行 DSH |
 | 远程连接 | 扫码或粘贴配对链接，连接同一局域网或公网上的 DSH；支持代理 / 直连与多设备管理和切换 |
-| **首次准备** | 按新手引导分步安装精简 Debian 与 Node.js 两个运行环境，支持多镜像源检测、失败重试或离线导入； |
+| **首次准备** | 按新手引导分步安装精简 Debian、Node.js 与 DSH 三层，支持多镜像源检测、失败重试或离线导入；DSH 层与 App 分离，可独立升级替换 |
 | **安装包如何选择** | **系统 WebView 版：**系统 WebView 较新且工作正常时（或有能力升级系统 WebView 版本时），可优先选择体积较小的系统 WebView 版安装包；<br />**内置 Gecko 版：**系统 WebView 较旧、受厂商定制影响升级困难，可能导致 DSH 页面空白、加载失败或工作区加载等各种报错，选择 Gecko 版安装包。<br />两个 APK 同包名、同签名，可互相覆盖安装，保留数据。 |
 
 **[下载系统 WebView 版或内置 Gecko 版](https://github.com/WSK-build/DSHBox/releases/latest)** → 覆盖安装 → 启动应用 → 按引导获取运行环境（在线多镜像源，或沿用离线导入）→ 打开 DSH。
@@ -37,14 +37,13 @@
 
 ## 更新记录
 
-当前版本 **v1.5.6**（2026-11-30）：**设置页通用设置 · 权限与保活 · 悬浮球相关 · 修复若干 issue。**
+当前版本 **v1.6.0**（2026-12-06）：**运行环境层拆分 · node 版本升级。**
 
-1. 悬浮球面板接入 **DSH 本机 API**：支持会话列表、当前会话转录、流式回复与发送消息；新会话或运行中的会话自动跟随，快速完成可补发完成信号；新增对话结束通知与任务完成震动（600 字预览，按会话去重）；
-2. **悬浮球与悬浮面板**：支持拖动、贴边收边、图钉、顶部拖动、右下角缩放；对话 / 虚拟屏页签常驻，底部键盘行可直接输入；虚拟屏预览使用独立低频 JPEG 通道，可展开填满面板，展开后仍可拖动和缩放；
-3. **开机、应用自启与保活**：新增开机接收器、打开应用自动拉起沙箱与 DSH，组合启动等待 bootstrap 完成后再先起沙箱、后起 DSH；新增前台亮屏、桌面悬浮球、熄屏继续运行开关；
-4. **容器文件入口**：系统文件选择器新增 guest /root 合并视图，支持 projects、共享区与 guest home 的浏览和读写；
-5. **设置页二级结构**：通用设置、权限与保活二级页，统一系统页解析，候选不可用时回退应用详情页；
-6. **修复** Gecko 端口固定、健康检查误判、System WebView 键盘空隙、Gecko 键盘侧栏不跟随、插件市场误判已安装、唤醒锁销毁竞态、开发者模式恢复、适配器插件回滚方向等问题。
+1. **Node.js 版本升级与替换**：新增 Node.js 版本升级与替换机制，适配上游 DSH 对 Node.js 版本的更高要求；
+2. **新手安装部署引导**：优化新手安装部署引导；
+3. **运行环境层拆分**：优化代码结构，拆分运行环境层——android-side 移入源码；base、node 支持流水线离线包或 App 内在线拉取组装；
+4. **DSH 层移出 APK**：APK 不再包含 DSH；新用户引导安装最新发布版本（RC，非 alpha），老用户在设置中自行升级替换；
+5. **修复** DSH 版本自由替换：旧版本 DSH 不再被 App 启动覆盖。
 
 各版本完整变更见 **[CHANGES.md](CHANGES.md)**。
 
@@ -56,10 +55,10 @@
 
 #### （1）DeepSeek Harness 本地全内嵌运行
 
-- DSH `0.2.2-rc.2` 随 APK 内置，层内容保持上游纯净；首启按**版本仲裁**装配到 `runtime-current/dsh`，换层时旧层单份备份到 `previous/dsh`，不触碰用户数据。
+- DSH 是独立的 Agent 层，不随 APK 内置锁死版本：新用户由新手引导从 npm 源获取上游最新 RC 版本装配到 `runtime-current/dsh`，老用户在设置中自由升级替换；换层时旧层单份备份到 `previous/dsh`，不触碰用户数据。
 - **运行期硬链接兼容垫片**：安卓应用数据分区（FBE/FUSE）拒绝硬链接，而 DSH 使用 `link()` 作为“不覆盖发布文件”的原语，会导致会话持久化、文件工具和附件发布失败。App 启动时通过 `node --import` 替换 `node:fs/promises.link`；遇到平台拒绝时退化为保留不覆盖语义的内容拷贝。
 - **写者锁原子**：同一垫片还拦截 Promise `writeFile` 的 `wx` 锁创建，先写完整 PID 再经 `renameat2(RENAME_NOREPLACE)` 排他写入，杜绝强杀留下空锁；历史空锁由内核写租约（`F_SETLEASE`）确认无活写者后回收。DSH 源码零修改。
-- **DSH 源码零修改**：兼容逻辑位于 App、渲染适配层、内置扩展和运行环境接线；随包 DSH 层保持上游文件与业务逻辑不变。
+- **DSH 源码零修改**：兼容逻辑位于 App、渲染适配层、内置扩展和运行环境接线；DSH 层保持上游文件与业务逻辑不变。
 - **全屏 DSH 工作区**：DSH 标签页在本地地址上自动解析 launchToken、使用移动 UA、处理键盘与视觉视口并支持双指缩放；可拖动 DSH 页内悬浮球继续提供刷新和首页、文件、终端、Browser 快捷切换，首页保留“浏览器”和“更 多”入口。
 
 #### （2）DeepSeek Harness 访问设置
@@ -171,14 +170,14 @@ Browser 负责**内置网页**，Pilot 负责**手机原生应用**，由 DSH �
 
 插件市场内置 **awesome-dsh-plugin** 与 **[awesome-dsh-mobile-plugins](https://github.com/WSK-build/awesome-dsh-mobile-plugins)** 两大实时数据源，后者为 DSHBox 专为移动端 DSH 插件生态新建的仓库，用户可以提交 PR，共建生态。
 
-- **内置 pnpm 11.1.2**：随包提供 Corepack 缓存，预置 npm 官方与中国大陆镜像探测；pnpm 的 store、registry 和 Corepack 环境在 DSH、官方“添加插件”入口、插件市场与终端中使用同一配置。
+- **内置 pnpm 11.1.2**：随包提供工具链缓存，预置 npm 官方与中国大陆镜像探测；pnpm 的 store 与 registry 环境在 DSH、官方“添加插件”入口、插件市场与终端中使用同一配置。随包 pnpm 与当前安装的 Node.js 版本解耦，切换 Node 版本不影响 pnpm 可用性。
 - **官方“添加插件”已接通**：支持输入包名或链接后拉取插件信息、安装及卸载；修复 `pnpm` 找不到、registry 参数不被接受和 store 路径不一致等问题。
 - **已安装状态按生效时机展示**：启用或停用后需要重启 DSH 才能生效的条目会显示“重启后生效”，宿主拒绝、不可兼容、基础库与市场自身等不可操作项不再显示无效开关。
 - **兼容边界**：市场会提前检查已知宿主版本、载体和依赖问题，但不能保证所有第三方插件在任意 DSH 版本上可用。升级 Alpha 前仍应备份；从 Alpha 回退 RC 可能出现会话数据兼容问题。
 
 ### 六、DSH 移动端与双渲染适配
 
-内置 DSH 已升级到 **0.2.2-rc.2**。System WebView 与 Gecko 两条渲染路径共用同一套 DSH 页面和宿主逻辑；适配集中在 App、Renderer Adapter、内置页面兼容资源与扩展中，**不修改 DSH 源码或业务逻辑**：
+DSH 作为独立 Agent 层，版本由新手引导或设置页在线安装 / 离线导入决定。System WebView 与 Gecko 两条渲染路径共用同一套 DSH 页面和宿主逻辑；适配集中在 App、Renderer Adapter、内置页面兼容资源与扩展中，**不修改 DSH 源码或业务逻辑**：
 
 | 组件 | 移动端差异或断点 | 处理方式 |
 |---|---|---|
@@ -253,15 +252,19 @@ Browser 负责**内置网页**，Pilot 负责**手机原生应用**，由 DSH �
 
 ### 十、设置页
 
-#### （1）DSH 版本选择、重置与运行环境管理（DSH版本可自由选择，不锁死）
+#### （1）DSH 版本选择、重置与运行环境管理（DSH 与 Node.js 版本可选择，不锁死）
 
 | 功能 | 说明 |
 |---|---|
-| DSH 版本选择（在线） | 并行探测 npm 官方 / 阿里 / 腾讯云 / 华为云镜像的版本与延迟 → 选源选版本（降级二次确认）→ 沙箱内 npm 拉取完整依赖树 → 换层自动重启；后台运行、实时日志、可取消（进程树 SIGKILL） |
-| 重置与备份管理（v1.5.3 新增） | 一键重置主实例恢复全新状态（重置前自动备份或直接删除，强确认，仅重置实例数据、不删项目文件）；备份列表按时间倒序、可读日期命名，逐项还原 / 删除（无「全部删除」），还原可逆、原备份保留 |
+| DSH 版本选择（在线） | 并行探测 npm 官方 / 阿里 / 腾讯云 / 华为云镜像的版本与延迟 → 选源选版本（降级二次确认）→ 沙箱内 npm 拉取完整依赖树 → 换层自动重启；后台运行、实时日志、可取消（进程树 SIGKILL）。DSH 层不随 APK 分发，可独立升级、替换与回退 |
+| Node.js 版本选择（在线导入 node 层内） | 三档版本预设，默认收起、点标题展开：**26.14.0**（推荐，新装默认）/ **24.23.0**（兼容）/ **24.19.0**（旧版回退，仅应急）。切档即重新探测对应源的可用性；与「当前安装版本」标记、「不兼容」判定同页呈现，来源为层内实际版本而非配置声明 |
+| 重置与备份管理 | 一键重置主实例恢复全新状态（重置前自动备份或直接删除，强确认，仅重置实例数据、不删项目文件）；备份列表按时间倒序、可读日期命名，逐项还原 / 删除（无「全部删除」），还原可逆、原备份保留 |
 | 更新 DSH（离线导入） | 单文件层包 `.tar.zst / .tar.gz / .tar / .tgz`（或 zip 内含层包），暂存解压 → 形态校验 → 原子换层，失败不留半成品 |
-| 在线获取运行环境 | 按 **Node 层 / 精简 Debian 层** 分别探测对应镜像源（可达性与延迟）、下载、GPG 验签、裁剪与组装成层；选中可用源即可安装，不必等全部源探测完成（v1.5.3）；分步进度、可取消，失败按原因分类提示（镜像缺包 / 验签失败 / 空间不足等）；可随时重置任意层 |
+| 在线获取运行环境 | 入口为「在线导入运行环境包」，按 **Linux（精简 Debian）层 / Node.js 层** 分别探测对应镜像源（可达性与延迟）、下载、GPG 验签、裁剪与组装成层；选中可用源即可安装，不必等全部源探测完成（v1.5.3）；分步进度、可取消，失败按原因分类提示（镜像缺包 / 验签失败 / 空间不足等）；可随时重置任意层 |
 | 离线导入运行环境包 | 整包替换 base / node / android-side，逐层 SHA-256 校验，`previous/` 单份可回滚（详见下文）；v1.4.0 起不随 APK 分发，但仍会在 Release 页面单独提供，与在线获取等效。 |
+
+- Node.js 版本升级前的缺库预检：新版本依赖的系统库若在当前 Debian 层缺失（例如 Node 26 需要的 `libatomic.so.1`），会在安装确认阶段拦下并直接引导去更新 Linux 层，以防装出一个起不来的环境。
+- 旧版 Node（24.19.0）用户每次 App 升级会收到一次升级提示（「暂不升级 / 前往升级」），同一版本内不重复弹出。
 
 #### （2）诊断与日志
 DSH / 沙箱 / 访客命令日志可滚动、复制与导出；渲染诊断区分 System provider、Gecko 版本、页面文档状态、主线程 API、Worker 环境和已知视觉能力，不把加载完成或版本号单独当作页面可用结论
@@ -294,16 +297,18 @@ DSH / 沙箱 / 访客命令日志可滚动、复制与导出；渲染诊断区�
 
 四层独立装配，PRoot 用户态沙箱与 Android 宿主隔离，运行环境与用户数据（`user-data/` → guest `/root/projects`）互不写入：
 
-| 层 | 内容 | guest 挂载点 |
-|---|---|---|
-| base | Debian 13 (trixie) 精简版 rootfs | `/`（rootfs） |
-| node | Node.js 24（npm / npx / corepack） | `/usr/local` |
-| dsh | DeepSeek Harness `0.2.2-rc.2`（npm 包，纯净上游） | `/opt/dshapp/runtime` |
-| android-side | PRoot / loader / shmem（宿主侧） | — |
+| 层 | 内容 | guest 挂载点 | 分发方式 |
+|---|---|---|---|
+| base | Debian 13 (trixie) 精简版 rootfs | `/`（rootfs） | 在线组装 / 离线整包 |
+| node | Node.js（预设可选：26.14.0 / 24.23.0 / 24.19.0，含 npm / npx） | `/usr/local` | 在线组装 / 离线整包 |
+| dsh | DeepSeek Harness（独立 Agent 层，版本可自由选择） | `/opt/dshapp/runtime` | 在线 npm 安装 / 离线层包 |
+| android-side | PRoot / loader / shmem（宿主侧） | —（宿主侧） | 随 APK，源码内维护 |
 
 - 沙箱 keepalive 与 DSH 为两个独立 PRoot 进程；停机按 `/proc` 枚举整棵进程树、子进程优先 SIGKILL，不留孤儿、不占端口
 - 每层带 SHA-256 哨兵，启动时逐层校验完整性，损坏可识别、可重装
-- v1.4.0 起，**`base` 与 `node` 两层不再随包内嵌**（APK 内只留 `dsh` 与 `android-side`）：它们由「在线获取运行环境」（精简 Debian 层 / Node.js 层，多镜像源可选、可重置）或「离线导入整包」安装。在线组装出来的层会裁掉非必要语言包与文档等无关组件（即「精简 Debian」），占用更小
+- **APK 内只带 `android-side` 薄层**（宿主侧 PRoot / loader / shmem，约 111 KB，源码内维护）：`base`、`node` 由「在线导入运行环境包」现场组装或离线整包导入；`dsh` 为独立 Agent 层，由新手引导或设置页在线安装 / 离线导入
+- 在线组装出来的层会裁掉非必要语言包与文档等无关组件（即「精简 Debian」），占用更小
+- 层内自带的工具链缓存（随包 pnpm）与 Node.js 版本解耦：升级或切换 Node 版本不会影响 pnpm 可用性
 
 ## 界面（底部 5 个标签）
 
@@ -325,6 +330,7 @@ DSH / 沙箱 / 访客命令日志可滚动、复制与导出；渲染诊断区�
 - **远程连接依赖对端插件与网络**：需要电脑端安装并开启对应远程插件；代理模式要求手机能访问对端地址，直连模式仅支持 HTTPS。不同插件的登录、Cookie 与下载行为可能存在差异。
 - **iroh 传输暂不支持**：saya-ch / dsh-mobile 的 iroh 地址会被明确拒绝，请改用局域网或 Cloudflare 等普通 HTTPS 模式。
 - **远程下载有来源限制**：仅同源或已批准的文件 CDN 会转交下载器；其它跨源下载可能仍由页面或系统处理。
+- **Node.js 版本需与上游 DSH 的 `engines` 要求匹配**：不满足时安装前会提示确认（不锁死，可自行尝试），解析不出声明时按「未知」处理而非判为不兼容。
 
 ## 注意事项
 
@@ -342,7 +348,7 @@ DSH / 沙箱 / 访客命令日志可滚动、复制与导出；渲染诊断区�
 | Gradle | wrapper 9.5.0（AGP 9.3.1 · Kotlin/Compose 编译插件 2.4.20） |
 | Kotlin | 编译器版本 2.4.20；源码语言/API 固定 2.2，JVM target 17 |
 
-> 运行环境大层**不在本仓库**；由于体积较大，改为在 GitHub Release 中作为独立附件发布（见下节）。构建前请先获取 `../runtime/`。
+> 构建**不需要**任何源码外的运行环境目录：`android-side` 薄层随仓库提交在 `app/src/main/assets/runtime/`，`base` / `node` / `dsh` 三层都不进 APK，分别由在线获取、离线整包或独立 DSH 层安装。
 
 ```bash
 ./gradlew :app:testDebugUnitTest
@@ -355,15 +361,15 @@ Release 归档后输出：
 - `apk/dshbox-v<version>-system-release.apk`
 - `apk/dshbox-v<version>-gecko-release.apk`
 
-归档脚本会继续执行发布契约门禁，检查两个 APK 的 DSH 兼容资产、Gecko 扩展权限、脚本哈希、包名和签名。
+`tools/build_apk.sh` 在打包后校验 APK 内 `assets/runtime/android-side.tar.zst` 与侧车是否存在，并拒绝仍带 `base` / `node` / `dsh` 大层的产物；`tools/assemble_release_apks.ps1` 归档时继续执行发布契约门禁，检查渲染兼容资产、脚本执行顺序、包名与版本号，以及两个 APK 的签名一致。
 
 | 模块 | 职责 |
 |---|---|
-| `app` | 全部 UI（5 个标签页、DSH 访问设置、查看器、设置 / 诊断 / 更新页）、双渲染变体、前台服务、在线更新编排与运行环境获取 |
+| `app` | 全部 UI（5 个标签页、新手引导、DSH 访问设置、查看器、设置 / 诊断 / 更新页）、双渲染变体、前台服务、在线更新编排、在线/离线运行环境获取与 DSH 层安装 |
 | `remote-connection` | 远程连接：设备/端点档案、回环代理与直连会话、配对解析、扫码、远程面板与会话显示槽、下载器 |
 | `dsh-renderer` | `api` 共享渲染契约、导航鉴权与文件交付；`system` 系统 WebView 兼容与能力探针；`gecko` GeckoView 158 渲染、扩展、弹窗与文件选择 |
-| `sandbox-manager` | 分层运行时装配、PRoot 进程管理、DSH 层仲裁与更新、导入 / 校验 / 清理 |
-| `common` | 常量、npm 镜像源、版本比较、日志脱敏 |
+| `sandbox-manager` | 分层运行时装配、PRoot 进程管理、Node 层版本读写、DSH 层仲裁与更新、导入 / 校验 / 清理 |
+| `common` | 常量、Node 版本预设与 semver 兼容判定、npm 镜像源、版本比较、日志脱敏 |
 | `bridge` | WebView JS Bridge 安全框架（预留 stub） |
 | `terminal-session` | 终端会话层（多窗口、PRoot 终端命令构建） |
 | `terminal-view` / `terminal-emulator` | Termux 终端库（v0.118.0，未修改） |
@@ -371,31 +377,30 @@ Release 归档后输出：
 | `pilot`（`interlock-relay-core` + `dshbox-adapter` + `developer-access`） | 手机助手内核与 UI 适配（全局档位、受保护应用、完全 Shizuku、设备状态、虚拟屏面板）；开发者模式的 ADB、Root、无线配对、设备、密钥和通道面板 |
 | `browser`（`browser-api` / `browser-runtime` / `browser-bridge` / `browser-devtools`） | 浏览器契约、WebView 会话运行时、沙箱工具桥接与受控高级调试；界面由 app 接入 |
 
-运行环境层构建脚本见 `runtime-bundle/`（各层 `tar.zst` 由 `build_base.sh` / `build_node.sh` / `build_android_side.sh` 在 Linux/WSL2 构建）；构建手册见 `docs/BUILD_RUNBOOK.md`，预检脚本 `tools/pipeline_dryrun.sh`。注意：开发者基于源码自行构建时，必须先从 Release 发布的运行环境压缩包中解压并提取 `android-side` 层，放到构建所需的 `runtime/android-assets/runtime/android-side.tar.zst`；否则编译出的 APK 缺少该运行层，无法正常安装运行环境。
+运行环境层的构建脚本位于 `runtime-bundle/`（Linux/WSL2 下构建各层 `tar.zst`），构建手册见 `docs/BUILD_RUNBOOK.md`，预检脚本 `tools/pipeline_dryrun.sh`。`base` / `node` / `dsh` 三层由项目流水线构建并作为 Release 附件单独发布，不进入源码仓库，也不需要出现在 APK 中。
 
-注：Release 页面随版本一并提供打包好的运行环境整包（三层：base / node / android-side，独立于 APK），可直接下载使用。v1.4.0 起 APK 内只内嵌 `dsh` 与 `android-side` 两层；`base` 与 `node` 两层不再进包，由「在线获取运行环境」现场组装，或由该整包离线导入。
+## 运行环境大文件
 
-## 运行环境大文件（不在本仓库）
-
-| 发布包内路径 | 内容 |
+| 位置 | 内容 |
 |---|---|
-| `runtime/android-assets/runtime/android-side.tar.zst` | 宿主侧 PRoot / loader / shmem，带 `.sha256` 侧车（**内嵌进 APK**） |
-| `runtime/android-assets/dsh/0.2.2-rc.2.tar.zst` | DSH 层 + `.sha256`（纯净上游，不打补丁；**内嵌进 APK**） |
-| `runtime/offline-baseline/{base,node}.tar.zst` | Debian 层与 Node 层，各带 `.sha256` 侧车与 `runtime-profile.json`；**不进 APK**，作为离线整包的一部分交付 |
-| `runtime/dshapp-runtime-debian-arm64-0.1.0.zip` | 对外交付的运行环境整包（离线导入用） |
+| `app/src/main/assets/runtime/android-side.tar.zst` | 宿主侧 PRoot / loader / shmem，带 `.sha256` 侧车（**随仓库提交，内嵌进 APK**） |
+| `app/src/main/assets/runtime-online/` | 精简 Debian 在线组装的清单与 bootstrap 模板（包清单、dpkg 骨架、链接映射），随仓库提交并入包 |
+| `app/src/main/assets/toolchain-cache/` | 随包 pnpm 工具链缓存（`.tar.zst` + `.sha256`），随仓库提交并入包 |
+| Release 附件：运行环境整包 | `base` / `node` 两层归档 + 侧车与 `runtime-profile.json`，用于离线导入；**不进 APK** |
+| Release 附件：DSH 层包 | 单文件 DSH 层归档 + 侧车，用于离线导入；**不进 APK** |
 
-- 引用方式：`app/build.gradle.kts` 通过 `assets.directories.add("../../runtime/android-assets")` 引用发布目录，构建时内嵌进 `assets/runtime/*` 与 `assets/dsh/*`
-  - 判定机制就在这句话里：**放进 `assets.directories.add` 指向的目录才会进包**；`base` / `node` 移到 `runtime/offline-baseline/` 之后即不再内嵌。实测 APK 内条目与此吻合——只有 `assets/dsh/*` 与 `assets/runtime/android-side.tar.zst`
-- 构建前置：`assembleSystemWebViewRelease` / `assembleGeckoRelease` 前需先获取 `runtime/`，目录缺失则无法内嵌完整运行环境；v1.4.0 起该前置只对 `dsh` 与 `android-side` 两层成立
+- 引用方式：`app/build.gradle.kts` 只引用源码内的 `app/src/main/assets/`，**不再引用任何源码外目录**；因此 APK 内只会出现 `assets/runtime/android-side.tar.zst`、`assets/runtime-online/*` 与 `assets/toolchain-cache/*`
+- 构建前置：无需额外准备。`android-side` 是仓库资产，构建脚本只校验其 sha256 侧车、不改写不删除
 - 签名密钥（`keystore.properties`、`local.properties`）不在仓库内：用 `tools/create_keystore.sh` 自建开发签名，未配置时 release 构建回退 debug 签名
 
 ## 离线导入运行环境包
 
-- 交付形式：单文件 `dshapp-runtime-debian-arm64-0.1.0.zip`（Release 页面发布），设置页「离线导入运行环境包」选择即可；与「在线获取运行环境」并存
+- 交付形式：单文件运行环境整包（Release 页面发布），设置页「离线导入运行环境包」选择即可；与「在线获取运行环境」并存
+- 内容边界：整包只含 `base` / `node` 两层（新版），`android-side` 由 App 内置层注入；自带 `android-side` 的旧整包同样兼容，以包内那份为准
 - 布局与格式：外层 zip / tar；层归档 `.tar.zst / .tar.gz / .tar / .tgz / .bz2 / .xz`（按魔数识别），兼容一层目录前缀与外层 tar 装层归档
 - 校验：逐层 SHA-256（侧车与 `runtime-profile.json` 交叉核对）+ Zip-Slip 防护；损坏 / 截断 / 加密包返回可读错误
 - 替换：旧本体移入 `previous/`（单份可回滚），绝不触碰 DSH 层与 `user-data/.dsh`
-- DSH 离线更新走「更新 DSH（离线导入）」单文件层包（如 `0.2.2-rc.2.tar.zst`），与在线更新并存。
+- DSH 离线更新走「更新 DSH（离线导入）」单文件层包，与在线更新并存
 
 ## 用户交流与反馈
 

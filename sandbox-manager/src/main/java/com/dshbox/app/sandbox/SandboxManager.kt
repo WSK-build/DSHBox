@@ -31,6 +31,16 @@ interface SandboxManager {
     /** Currently installed DSH layer version (runtime-current/dsh), or null. */
     val dshVersion: StateFlow<String?>
 
+    /**
+     * DSH 层是否真正可用（实际入口文件 `lib/bin.js` 在位）。
+     *
+     * 与 [dshVersion] 分离：[dshVersion] 是版本记录（可能来自残缺层的
+     * `.dshbox/version`），本流只在 [updateDsh]/[rollbackDshLayer] 成功或
+     * [initialize] 完成后按实际层文件刷新，供首页在**同版本修复**后也能立即
+     * 摘掉「DSH 未安装」兜底卡（版本记录值可能不变，不能依赖它触发重组）。
+     */
+    val dshLayerInstalled: StateFlow<Boolean>
+
     /** Monotonic in-progress flag / message for DSH update. */
     val dshUpdateProgress: StateFlow<String?>
 
@@ -103,6 +113,45 @@ interface SandboxManager {
      * 但 DSH 无法启动——UI 以此给出"还需导入 node 层"的引导，startDsh 也以此快速拒绝。
      */
     fun isNodeLayerInstalled(): Boolean
+
+    /**
+     * node 层**实际安装版本**（如 `26.14.0`），或 null（层未安装 / 版本不可判定）。
+     *
+     * 这是 node 版本的唯一事实源：profile 声明、设置页展示与 DSH 兼容判断都取自
+     * 此处，不从旧 profile 或预设常量推断——否则会出现「设置显示 26、实际装的
+     * 是 24」的不一致。
+     *
+     * 读取口径见 [NodeLayerVersion]：层内 marker 优先，其次 Node 发行包的
+     * `include/node/node_version.h`；不执行 node 二进制、不联网。
+     */
+    fun installedNodeVersion(): String?
+
+    /**
+     * DSH 层是否**真正可用**（runtime-current/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js
+     * 存在）。
+     *
+     * 判定只看实际入口文件，不看 `.dshbox/version` 记录：安装中断/半成品会留下
+     * "有版本记录、没有入口"的残缺层，那种层既起不来 DSH，也不该被当成已安装
+     * （首页据此显示「DSH 未安装」兜底卡，startDsh 也据此提前拦截）。
+     *
+     * 与 [dshVersion] 的关系：[dshVersion] 仍按既有口径返回版本记录（可能是
+     * "有记录但层不完整"的历史状态），两者互补，不互相替代。
+     */
+    fun isDshLayerInstalled(): Boolean
+
+    /**
+     * 已安装 DSH 层声明的 `engines.node`（如 `^24.22.3 || >=26.13.1`）。
+     *
+     * 用于「Node 版本 × DSH 兼容性」提示：DSH 把 node 版本当硬性依赖，换 node
+     * 前需要知道当前 DSH 声明的范围。
+     *
+     * 返回 null 的情形：DSH 层不完整（残层只有版本记录、没有入口文件）、
+     * 层内 package.json 缺失或损坏、`engines.node` 字段缺失。null = **不知道**，
+     * 调用方不得据此判成「不兼容」（不兼容也不锁死用户）。
+     *
+     * 纯本地读取，不联网、不执行进程。
+     */
+    fun installedDshEnginesNode(): String?
 
     /** Scans the updates dir for the first .tar.gz with a valid .sha256 sidecar and installs it. */
     suspend fun installFirstAvailableBundle(): AppResult<java.io.File>

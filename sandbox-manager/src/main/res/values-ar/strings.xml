@@ -7,12 +7,16 @@
     <string name="bundle_empty">الأرشيف لا يتضمن أي ملفات</string>
     <string name="bundle_sandbox_running">الصندوق الرمل يعمل حاليًا. أوقفه قبل تنفيذ هذه العملية.</string>
     <string name="dsh_start_need_node">استورد طبقة node أولًا (الإعدادات ← استيراد بيئة التشغيل عبر الإنترنت ← طبقة node)</string>
+    <string name="dsh_start_need_dsh">لم يتم تثبيت DSH. ثبّت DSH أولاً (الإعدادات ← تحديث DSH ← تحديث عبر الإنترنت / استيراد غير متصل).</string>
     <string name="bundle_unsafe_path_rel">يحتوي الأرشيف على مسار غير قانوني (..)؛ تم الحجب: %1$s</string>
     <string name="bundle_unsafe_path_escape">مسار الأرشيف يتجاوز الدليل الهدف؛ تم الحجب: %1$s</string>
     <string name="bundle_no_profile">حزمة بيئة التشغيل تفتقر إلى runtime-profile.json (لا يمكن التحقق من سلامة الطبقة؛ تم رفض الاستيراد)</string>
     <string name="bundle_no_base_snapshot">حزمة بيئة التشغيل تفتقر إلى الطبقة base (تخطيط snapshots يتطلب دليل base/؛ تخطيط layer-archive يتطلب &lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_no_base">حزمة بيئة التشغيل تفتقر إلى الطبقة base</string>
     <string name="bundle_bad_profile">لا يمكن تحليل runtime-profile.json</string>
+    <string name="bundle_no_android_side">حزمة بيئة التشغيل لا تحتوي على طبقة android-side والطبقة المدمجة في التطبيق غير متاحة؛ تم رفض الاستيراد</string>
+    <string name="bundle_missing_required_layers">حزمة بيئة التشغيل تفتقد طبقات مطلوبة: %1$s</string>
+    <string name="bundle_profile_rebuild_failed">تعذر إعادة بناء ملف وصف بيئة التشغيل بعد الاستيراد؛ تم استبدال جسم بيئة التشغيل لكن الوصف لا يطابق الطبقات الموجودة على القرص</string>
     <string name="bundle_missing_layer">حزمة بيئة التشغيل تفتقر إلى أرشيف الطبقة %1$s (&lt;layer&gt;.tar[.zst/.gz/.bz2/.xz])</string>
     <string name="bundle_sha_sidecar_mismatch">ملف .sha256 المرافق للطبقة %1$s لا يتطابق مع runtime-profile.json</string>
     <string name="bundle_sha_mismatch">فشل التحقق من SHA-256 للطبقة %1$s</string>
