@@ -320,6 +320,27 @@
     <string name="files_progress_prepare">Préparation…</string>
     <string name="files_progress_title">En cours</string>
     <string name="files_progress_zipping">Compression…</string>
+    <string name="files_workspace_transfer">Importer et exporter tout l’espace de travail</string>
+    <string name="files_workspace_export">Exporter tout l’espace de travail</string>
+    <string name="files_workspace_export_hint">Exporter vers /share/DSHBox/projects-backup</string>
+    <string name="files_workspace_import_overwrite">Importer l’archive de l’espace de travail (écraser)</string>
+    <string name="files_workspace_import_incremental">Importer l’archive de l’espace de travail (fusionner)</string>
+    <string name="files_workspace_import_hint">Importer /share/DSHBox/projects-backup vers root/projects</string>
+    <string name="files_workspace_picker_title">Sélectionner une archive de l’espace de travail</string>
+    <string name="files_workspace_picker_empty">Aucune archive d’espace de travail dans projects-backup</string>
+    <string name="files_workspace_progress_export">Exportation de l’espace de travail…</string>
+    <string name="files_workspace_progress_extract">Extraction de l’archive de l’espace de travail…</string>
+    <string name="files_workspace_progress_apply">Application de l’archive de l’espace de travail…</string>
+    <string name="files_workspace_export_done">Espace de travail exporté : %1$s</string>
+    <string name="files_workspace_import_done">Espace de travail importé (%1$d éléments)</string>
+    <string name="files_workspace_busy">Une autre opération est en cours. Réessayez à la fin.</string>
+    <string name="files_workspace_not_writable">Le dossier de sauvegarde n’est pas accessible en écriture</string>
+    <string name="files_workspace_no_space">Espace insuffisant sur le volume partagé : %1$s requis, %2$s disponibles</string>
+    <string name="files_workspace_archive_missing">Archive de l’espace de travail introuvable</string>
+    <string name="files_workspace_archive_invalid">L’archive de l’espace de travail n’est pas valide</string>
+    <string name="files_workspace_dsh_restart_failed">Espace de travail importé, mais DSH n’a pas pu redémarrer : %1$s</string>
+    <string name="files_workspace_partial_failure">L’importation de l’espace de travail s’est terminée avec %1$d élément(s) en échec ; les fichiers existants ont été conservés.</string>
+    <string name="files_workspace_apply_not_cancellable">Écriture de l’espace de travail en cours ; annulation impossible en cours d’opération.</string>
     <string name="files_refresh">Actualiser</string>
     <string name="files_rename">Renommer</string>
     <string name="files_rename_confirm">OK</string>
@@ -395,9 +416,9 @@
     <string name="home_metrics_memory">Mémoire</string>
     <string name="home_metrics_storage">Stockage</string>
     <string name="home_update_highlights_title">Points clés de la mise à jour (v%1$s)</string>
-    <string name="home_update_highlights_added">Ajout :\n1. Mise à niveau et remplacement de la version de Node.js, pour répondre aux exigences plus élevées de DSH.</string>
-    <string name="home_update_highlights_fixed">Correction :\n1. Correction du remplacement libre de version DSH : une ancienne version n’est plus écrasée au démarrage de l’app.</string>
-    <string name="home_update_highlights_improved">Optimisation :\n1. Amélioration du guide d’installation initiale.\n2. Refonte de la structure du runtime : android-side est intégré au code source de l’app ; base et node prennent en charge des paquets hors ligne générés par la pipeline ou un assemblage en ligne dans l’app.\n3. Sortie de la couche DSH de l’APK : l’APK ne contient plus DSH ; les nouveaux utilisateurs installent la dernière version publiée (RC, pas alpha) depuis le guide, les utilisateurs existants la mettent à jour ou la remplacent dans les réglages.</string>
+    <string name="home_update_highlights_added">Ajout :\n1. Export et import de tout l\'espace de travail (root/projects) en un geste : export vers la zone partagée projects-backup, import par écrasement ou fusion.</string>
+    <string name="home_update_highlights_fixed">Correction :\n1. Correction de l\'échec d\'import de la couche d\'environnement d\'exécution Debian.</string>
+    <string name="home_update_highlights_improved">Optimisation :\n1. Un échec de changement de couche n\'est plus signalé comme un échec de l\'index des paquets, et le journal d\'installation de l\'environnement est consultable et exportable depuis Diagnostic.</string>
     <string name="home_update_highlights_support">Ce projet est maintenu sur temps libre. S\'il vous est utile, pensez à lui donner une étoile.</string>
     <string name="home_update_highlights_star">Étoile sur GitHub</string>
     <string name="home_update_highlights_feedback">Envoyer un commentaire</string>
@@ -450,6 +471,7 @@
     <string name="instance_op_running">Opération en cours…</string>
     <string name="instance_op_failed">Échec de l\'opération</string>
     <string name="instance_op_success">Opération terminée</string>
+    <string name="instance_op_cancelled">Opération annulée</string>
     <string name="instance_section_instances">Instances</string>
     <string name="instance_switch_to_main">Passer à l\'instance principale</string>
     <string name="instance_switch_to_emergency">Passer à l\'instance de secours</string>
@@ -1083,4 +1105,7 @@
     <string name="signal_done_title">Conversation terminée</string>
     <string name="signal_notify_toggle">Notification de fin de conversation</string>
     <string name="signal_vibrate_toggle">Vibrer à la fin</string>
+    <string name="diagnostics_log_runtime_install">Journal d\'installation de l\'environnement</string>
+    <string name="online_err_assemble">Impossible d\'assembler l\'environnement : %1$s</string>
+    <string name="online_err_install">Impossible d\'écrire les fichiers de l\'environnement (%1$s). Le téléchargement a réussi : ce n\'est pas un problème de miroir ; réessayez et, si le problème persiste, exportez runtime-install.log depuis Diagnostic.</string>
     </resources>

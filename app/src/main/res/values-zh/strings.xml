@@ -298,6 +298,27 @@
     <string name="files_progress_prepare">准备中…</string>
     <string name="files_progress_title">正在处理</string>
     <string name="files_progress_zipping">正在打包…</string>
+    <string name="files_workspace_transfer">整个工作区的导入与导出</string>
+    <string name="files_workspace_export">导出整个工作区</string>
+    <string name="files_workspace_export_hint">导出到 /share/DSHBox/projects-backup</string>
+    <string name="files_workspace_import_overwrite">导入工作区压缩包（覆盖）</string>
+    <string name="files_workspace_import_incremental">导入工作区压缩包（增量）</string>
+    <string name="files_workspace_import_hint">导入 /share/DSHBox/projects-backup 到 root/projects</string>
+    <string name="files_workspace_picker_title">选择工作区压缩包</string>
+    <string name="files_workspace_picker_empty">projects-backup 里没有工作区压缩包</string>
+    <string name="files_workspace_progress_export">正在导出工作区…</string>
+    <string name="files_workspace_progress_extract">正在解压工作区压缩包…</string>
+    <string name="files_workspace_progress_apply">正在应用工作区压缩包…</string>
+    <string name="files_workspace_export_done">工作区已导出：%1$s</string>
+    <string name="files_workspace_import_done">工作区已导入（%1$d 项）</string>
+    <string name="files_workspace_busy">另一个操作正在进行，完成后再试。</string>
+    <string name="files_workspace_not_writable">备份目录不可写</string>
+    <string name="files_workspace_no_space">共享卷剩余空间不足：需要 %1$s，可用 %2$s</string>
+    <string name="files_workspace_archive_missing">工作区压缩包不存在</string>
+    <string name="files_workspace_archive_invalid">不是有效的工作区压缩包</string>
+    <string name="files_workspace_dsh_restart_failed">工作区已导入，但 DSH 重启失败：%1$s</string>
+    <string name="files_workspace_partial_failure">工作区导入完成，但有 %1$d 项失败；已有文件均已保留。</string>
+    <string name="files_workspace_apply_not_cancellable">正在写入工作区，此阶段不可取消。</string>
     <string name="files_refresh">刷新</string>
     <string name="files_rename">重命名</string>
     <string name="files_rename_confirm">确定</string>
@@ -373,9 +394,9 @@
     <string name="home_metrics_memory">内存</string>
     <string name="home_metrics_storage">存储</string>
     <string name="home_update_highlights_title">版本更新要点（v%1$s）</string>
-    <string name="home_update_highlights_added">新增：\n1. Node.js 版本升级与替换机制，适配上游 DSH 对 Node.js 版本的更高要求。</string>
-    <string name="home_update_highlights_fixed">修复：\n1. 修复 DSH 版本自由替换：旧版本 DSH 不再被 App 启动覆盖。</string>
-    <string name="home_update_highlights_improved">优化：\n1. 优化新手安装部署引导。\n2. 优化代码结构，拆分运行环境层：android-side 移入源码；base、node 支持流水线离线包或 App 内在线拉取组装。\n3. DSH 层移出 APK：APK 不再包含 DSH；新用户引导安装最新发布版本（RC，非 alpha），老用户在设置中自行升级替换。</string>
+    <string name="home_update_highlights_added">新增：\n1. 新增整个工作区（root/projects）一键导出与导入功能：导出到共享区 projects-backup，导入支持覆盖与增量两种方式。</string>
+    <string name="home_update_highlights_fixed">修复：\n1. 修复 Debian 运行环境层导入失败的问题。</string>
+    <string name="home_update_highlights_improved">优化：\n1. 换层失败时不再误报为「软件包索引获取失败」，并新增运行环境安装日志，可在「诊断与日志」查看与导出。</string>
     <string name="home_update_highlights_support">开发者业余维护，如果觉得有帮助可以点个 Star 支持。</string>
     <string name="home_update_highlights_star">去 GitHub 点 Star</string>
     <string name="home_update_highlights_feedback">问题反馈/建议</string>
@@ -428,6 +449,7 @@
     <string name="instance_op_running">操作进行中…</string>
     <string name="instance_op_failed">操作失败</string>
     <string name="instance_op_success">操作完成</string>
+    <string name="instance_op_cancelled">操作已取消</string>
     <string name="instance_section_instances">实例</string>
     <string name="instance_switch_to_main">切换到主实例</string>
     <string name="instance_switch_to_emergency">切换到应急实例</string>
@@ -1063,4 +1085,7 @@
     <string name="signal_done_title">对话已完成</string>
     <string name="signal_notify_toggle">对话结束通知</string>
     <string name="signal_vibrate_toggle">任务完成震动</string>
+    <string name="diagnostics_log_runtime_install">运行环境安装日志</string>
+    <string name="online_err_assemble">运行环境组装失败：%1$s</string>
+    <string name="online_err_install">运行环境文件写入失败（%1$s）。安装包已下载完成，不是镜像问题；请重试，若反复失败请在「诊断与日志」导出 runtime-install.log 反馈</string>
     </resources>

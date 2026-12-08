@@ -35,4 +35,9 @@
     <string name="npm_stage_done">Install complete</string>
     <string name="dsh_bundle_invalid">The selected file is not a valid DSH layer package (missing node_modules/@deepseek-ai/dsh/lib/bin.js)</string>
     <string name="dsh_install_failed">Failed to put the new DSH layer in place (both rename and copy failed)</string>
+    <string name="runtime_swap_dir_failed">The runtime directory could not be prepared. Check free storage and retry; if it keeps failing, export runtime-install.log from Diagnostics.</string>
+    <string name="runtime_swap_previous_failed">The previous runtime copy of the %1$s layer could not be cleared. Free some storage or restart the app, then retry.</string>
+    <string name="runtime_swap_old_layer_failed">The old %1$s layer could not be set aside. Restart the app and retry; if it keeps failing, export runtime-install.log from Diagnostics.</string>
+    <string name="runtime_swap_new_layer_failed">The new %1$s layer could not be placed. Check free storage and retry; if it keeps failing, export runtime-install.log from Diagnostics.</string>
+    <string name="bundle_import_failed">Runtime import failed: %1$s. If it keeps failing, export runtime-install.log from Diagnostics.</string>
 </resources>

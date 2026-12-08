@@ -353,6 +353,27 @@
     <string name="files_progress_prepare">جارٍ التجهيز…</string>
     <string name="files_progress_title">جارٍ العمل</string>
     <string name="files_progress_zipping">جارٍ التعبئة…</string>
+    <string name="files_workspace_transfer">استيراد وتصدير مساحة العمل كاملة</string>
+    <string name="files_workspace_export">تصدير مساحة العمل كاملة</string>
+    <string name="files_workspace_export_hint">التصدير إلى /share/DSHBox/projects-backup</string>
+    <string name="files_workspace_import_overwrite">استيراد أرشيف مساحة العمل (استبدال)</string>
+    <string name="files_workspace_import_incremental">استيراد أرشيف مساحة العمل (دمج)</string>
+    <string name="files_workspace_import_hint">استيراد /share/DSHBox/projects-backup إلى root/projects</string>
+    <string name="files_workspace_picker_title">اختر أرشيف مساحة العمل</string>
+    <string name="files_workspace_picker_empty">لا يوجد أرشيف مساحة عمل في projects-backup</string>
+    <string name="files_workspace_progress_export">جارٍ تصدير مساحة العمل…</string>
+    <string name="files_workspace_progress_extract">جارٍ فك ضغط أرشيف مساحة العمل…</string>
+    <string name="files_workspace_progress_apply">جارٍ تطبيق أرشيف مساحة العمل…</string>
+    <string name="files_workspace_export_done">تم تصدير مساحة العمل: %1$s</string>
+    <string name="files_workspace_import_done">تم استيراد مساحة العمل (%1$d عنصر)</string>
+    <string name="files_workspace_busy">توجد عملية أخرى قيد التنفيذ. أعد المحاولة بعد انتهائها.</string>
+    <string name="files_workspace_not_writable">مجلد النسخ الاحتياطي غير قابل للكتابة</string>
+    <string name="files_workspace_no_space">لا توجد مساحة كافية على وحدة التخزين المشتركة: تحتاج %1$s، والمتاح %2$s</string>
+    <string name="files_workspace_archive_missing">لم يُعثر على أرشيف مساحة العمل</string>
+    <string name="files_workspace_archive_invalid">أرشيف مساحة العمل غير صالح</string>
+    <string name="files_workspace_dsh_restart_failed">تم استيراد مساحة العمل، لكن تعذّر إعادة تشغيل DSH: %1$s</string>
+    <string name="files_workspace_partial_failure">اكتمل استيراد مساحة العمل مع فشل %1$d عنصر؛ تم الاحتفاظ بالملفات الموجودة.</string>
+    <string name="files_workspace_apply_not_cancellable">يجري الآن الكتابة في مساحة العمل؛ لا يمكن الإلغاء في منتصف العملية.</string>
     <string name="files_refresh">تحديث</string>
     <string name="files_rename">إعادة تسمية</string>
     <string name="files_rename_confirm">موافق</string>
@@ -428,9 +449,9 @@
     <string name="home_metrics_memory">الذاكرة</string>
     <string name="home_metrics_storage">التخزين</string>
     <string name="home_update_highlights_title">أبرز ملامح التحديث (v%1$s)</string>
-    <string name="home_update_highlights_added">إضافة:\n1. ترقية واستبدال إصدار Node.js، لتلبية متطلبات DSH الأعلى لإصدار Node.js.</string>
-    <string name="home_update_highlights_fixed">إصلاح:\n1. إصلاح الاستبدال الحر لإصدار DSH: لم يعد إصدار DSH الأقدم يُستبدل عند بدء التطبيق.</string>
-    <string name="home_update_highlights_improved">تحسين:\n1. تحسين إرشادات التثبيت لأول مرة.\n2. تحسين بنية الكود وتقسيم طبقة بيئة التشغيل: نقل android-side إلى مصدر التطبيق؛ تدعم طبقتي base وnode حزمًا غير متصلة تُبنى في خط الإنتاج أو التجميع عبر الإنترنت داخل التطبيق.\n3. نقل طبقة DSH خارج APK: لم يعد APK يتضمن DSH؛ يثبّت المستخدمون الجدد أحدث إصدار منشور (RC، وليس alpha) من الإرشاد، ويقوم المستخدمون الحاليون بالترقية أو الاستبدال من الإعدادات.</string>
+    <string name="home_update_highlights_added">إضافة:\n1. تصدير واستيراد مساحة العمل بأكملها (root/projects) بنقرة واحدة: التصدير إلى المنطقة المشتركة projects-backup، والاستيراد بوضعي الاستبدال أو الدمج.</string>
+    <string name="home_update_highlights_fixed">إصلاح:\n1. إصلاح فشل استيراد طبقة بيئة تشغيل Debian.</string>
+    <string name="home_update_highlights_improved">تحسين:\n1. لم يعد فشل تبديل الطبقات يُبلَّغ عنه كفشل في جلب فهرس الحزم، وأصبح سجل تثبيت بيئة التشغيل متاحًا للعرض والتصدير من «التشخيص والسجلات».</string>
     <string name="home_update_highlights_support">يُعنى بهذا المشروع مطوّر في وقت فراغه. إذا كان مفيداً لك، ففكر في منحه نجمة.</string>
     <string name="home_update_highlights_star">نجمة على GitHub</string>
     <string name="home_update_highlights_feedback">إرسال ملاحظات</string>
@@ -483,6 +504,7 @@
     <string name="instance_op_running">العملية قيد التنفيذ…</string>
     <string name="instance_op_failed">فشلت العملية</string>
     <string name="instance_op_success">اكتملت العملية</string>
+    <string name="instance_op_cancelled">تم إلغاء العملية</string>
     <string name="instance_section_instances">النسخ</string>
     <string name="instance_switch_to_main">التبديل إلى النسخة الرئيسية</string>
     <string name="instance_switch_to_emergency">التبديل إلى نسخة الطوارئ</string>
@@ -1116,4 +1138,7 @@
     <string name="signal_done_title">اكتملت المحادثة</string>
     <string name="signal_notify_toggle">إشعار انتهاء المحادثة</string>
     <string name="signal_vibrate_toggle">اهتزاز عند الاكتمال</string>
+    <string name="diagnostics_log_runtime_install">سجل تثبيت بيئة التشغيل</string>
+    <string name="online_err_assemble">فشل تجميع بيئة التشغيل: %1$s</string>
+    <string name="online_err_install">تعذر كتابة ملفات بيئة التشغيل (%1$s). تم التنزيل بنجاح، لذا ليست المشكلة في الخادم المرآة؛ أعد المحاولة، وإذا تكرر الفشل فصدّر runtime-install.log من «التشخيص والسجلات».</string>
     </resources>

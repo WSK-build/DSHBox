@@ -79,6 +79,8 @@ fun DiagnosticsScreen(
             LogEntry(R.string.diagnostics_log_dsh, "process-dsh.log"),
             LogEntry(R.string.diagnostics_log_sandbox, "process-sandbox.log"),
             LogEntry(R.string.diagnostics_log_guest, "process-guest.log"),
+            // 运行环境换层/装层的专用日志（无效镜像、删除残留、rename/拷贝失败）。
+            LogEntry(R.string.diagnostics_log_runtime_install, "runtime-install.log"),
         )
     }
 

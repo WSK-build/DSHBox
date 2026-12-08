@@ -444,6 +444,24 @@ fun MainScreen(
         sandboxManager.dshLayerInstalled.collectLatest { dshInstalled = it }
     }
 
+    // 导入/换层失败不会改变 sandboxState（仍是 STOPPED），上面的收集器收不到任何
+    // 发射，首页会停留在旧判定（典型：换层把旧层挪走了但新层没上位，首页仍显示
+    // 「已安装」）。切回首页时重算一次：isRuntimeInstalled 只读 profile 与每层一个
+    // 哨兵小文件，不做层哈希，开销可忽略；不发状态、不碰状态机语义。
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != HOME_CONTENT_INDEX) return@LaunchedEffect
+        val (runtime, node, dsh) = withContext(Dispatchers.IO) {
+            Triple(
+                sandboxManager.isRuntimeInstalled(),
+                sandboxManager.isNodeLayerInstalled(),
+                sandboxManager.isDshLayerInstalled(),
+            )
+        }
+        runtimeInstalled = runtime
+        nodeLayerInstalled = node
+        dshInstalled = dsh
+    }
+
     LaunchedEffect(sandboxManager) {
         sandboxManager.dshLaunchToken.collectLatest { dshLaunchToken = it }
     }

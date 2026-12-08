@@ -63,6 +63,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +75,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.window.Dialog
 import com.dshbox.app.DshApp
 import com.dshbox.app.R
 import com.dshbox.app.common.UiText
@@ -137,10 +140,14 @@ import com.dshbox.app.util.queryDisplayName
 import com.dshbox.app.util.resolveConflictName
 import com.dshbox.app.util.sanitizeFileName
 import com.dshbox.app.util.scanDirectory
+import com.dshbox.app.util.WorkspaceTransfer
 import com.dshbox.app.ui.files.viewer.FileViewerScreen
 import com.dshbox.app.util.viewer.ExternalOpener
 import java.io.File
 import java.nio.file.Files
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -541,6 +548,12 @@ fun FilesScreen(
     var errorMessage by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf(ProgressUi()) }
     var progressJob by remember { mutableStateOf<Job?>(null) }
+    /** 整个工作区的导入 / 导出：入口面板项 + 二级选择框 + 压缩包选择器。 */
+    var showWorkspaceChoice by remember { mutableStateOf(false) }
+    /** 工作区压缩包选择器：待选模式 + 列表。 */
+    var showWorkspacePicker by remember { mutableStateOf(false) }
+    var workspacePickerMode by remember { mutableStateOf(WorkspaceImportMode.OVERWRITE) }
+    var workspaceArchives by remember { mutableStateOf<List<WorkspaceTransfer.WorkspaceArchive>>(emptyList()) }
 
     // 导入参数（launcher 回调前暂存）
     var importMode by remember { mutableStateOf("file") } // file | extract
@@ -1497,6 +1510,57 @@ fun FilesScreen(
         }
     }
 
+
+    // ---------------- 整个工作区的导入 / 导出 ----------------
+
+    /**
+     * 工作区传输编排器：导出 / 覆盖导入 / 增量导入。
+     * 与实例操作互斥（`InstanceOpState`）、与清理操作互斥（`BackgroundOps`）。
+     */
+    // 资源对象在应用内切语言后会重建：编排器只创建一次，故用 rememberUpdatedState
+    // 让它每次取到当前语言的资源（否则提示会停留在旧语言）。
+    val workspaceResources = rememberUpdatedState(resources)
+    val workspaceRunner = remember {
+        WorkspaceTransferRunner(
+            context = context,
+            scope = scope,
+            sandboxManager = app.container.sandboxManager,
+            instanceRegistry = app.container.instanceRegistry,
+            userDataDir = app.container.sandboxConfig.userDataDir,
+            shareRoot = shareRoot,
+            resourcesProvider = { workspaceResources.value },
+            onProgress = { progress = it },
+            onClearProgress = { progress = ProgressUi() },
+            onToast = { showToast(it) },
+            onError = { showError(it) },
+            onRefresh = { refreshEntries() },
+            requestShareAccess = { requestShareAccess() },
+        )
+    }
+
+    /**
+     * 打开工作区压缩包选择器：列出备份目录下的压缩包（时间倒序）。
+     *
+     * 先确认公共存储读写能力：未授权时**引导授权并中止**（与 `mountTreeLauncher`
+     * 同口径）——否则用户看到的是「没有压缩包」，而真实原因是没授权。
+     */
+    fun openWorkspacePicker(mode: WorkspaceImportMode) {
+        if (workspaceRunner.running.get()) {
+            showToastRes(R.string.files_workspace_busy)
+            return
+        }
+        if (!ShareArea.hasAccess(context)) {
+            showToastRes(R.string.files_mount_no_access)
+            requestShareAccess()
+            return
+        }
+        workspacePickerMode = mode
+        scope.launch {
+            val list = withContext(Dispatchers.IO) { workspaceRunner.listArchives() }
+            workspaceArchives = list
+            showWorkspacePicker = true
+        }
+    }
 
     // ---------------- Launchers ----------------
 
@@ -2543,7 +2607,121 @@ fun FilesScreen(
                     zipExportLauncher.launch("${currentDir.name}_export_${System.currentTimeMillis()}.zip")
                 }
             },
+            // 「整个工作区的导入与导出」只在工作区视图出现（沙盒 / 共享区视图无此语义）。
+            showWorkspaceTransfer = rootMode == 1,
+            onWorkspaceTransfer = {
+                showPanel = false
+                showWorkspaceChoice = true
+            },
         )
+    }
+
+    // ---------- 整个工作区的导入 / 导出：三项选择 ----------
+    if (showWorkspaceChoice) {
+        AlertDialog(
+            onDismissRequest = { showWorkspaceChoice = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.files_workspace_transfer),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            },
+            text = {
+                Column {
+                    WorkspaceChoiceRow(
+                        titleRes = R.string.files_workspace_export,
+                        subtitleRes = R.string.files_workspace_export_hint,
+                    ) {
+                        showWorkspaceChoice = false
+                        workspaceRunner.exportWorkspace()
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        thickness = 0.5.dp,
+                        color = DividerColor(),
+                    )
+                    WorkspaceChoiceRow(
+                        titleRes = R.string.files_workspace_import_overwrite,
+                        subtitleRes = R.string.files_workspace_import_hint,
+                    ) {
+                        showWorkspaceChoice = false
+                        openWorkspacePicker(WorkspaceImportMode.OVERWRITE)
+                    }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 6.dp),
+                        thickness = 0.5.dp,
+                        color = DividerColor(),
+                    )
+                    WorkspaceChoiceRow(
+                        titleRes = R.string.files_workspace_import_incremental,
+                        subtitleRes = R.string.files_workspace_import_hint,
+                    ) {
+                        showWorkspaceChoice = false
+                        openWorkspacePicker(WorkspaceImportMode.INCREMENTAL)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showWorkspaceChoice = false }) {
+                    Text(stringResource(R.string.files_cancel))
+                }
+            },
+        )
+    }
+
+    // ---------- 工作区压缩包选择器（备份目录内，时间倒序） ----------
+    if (showWorkspacePicker) {
+        Dialog(onDismissRequest = { showWorkspacePicker = false }) {
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(20.dp)) {
+                    Text(
+                        text = stringResource(R.string.files_workspace_picker_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    if (workspaceArchives.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.files_workspace_picker_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            workspaceArchives.forEach { entry ->
+                                WorkspaceArchiveRow(entry = entry) {
+                                    showWorkspacePicker = false
+                                    val archive = File(
+                                        WorkspaceTransfer.backupDirOf(shareRoot),
+                                        entry.name,
+                                    )
+                                    workspaceRunner.importWorkspace(archive, workspacePickerMode)
+                                }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { showWorkspacePicker = false }) {
+                            Text(stringResource(R.string.files_cancel))
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // ---------- 拍摄的二级选择框（拍照 / 录像） ----------
@@ -3015,7 +3193,22 @@ fun FilesScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { cancelProgressJob() }) {
+                TextButton(
+                    onClick = {
+                        // 工作区传输有自己的取消标记（不走协程取消，避免打断事务）；
+                        // 其余文件操作仍沿用既有的协程取消。
+                        if (workspaceRunner.running.get()) {
+                            if (!workspaceRunner.requestCancel()) {
+                                // 事务阶段不可取消：给明确反馈，不要静默无反应。
+                                // 可取消阶段**不**在这里 toast —— Runner 抛
+                                // TransferCancelled 后会自己提示一次，避免重复。
+                                showToastRes(R.string.files_workspace_apply_not_cancellable)
+                            }
+                        } else {
+                            cancelProgressJob()
+                        }
+                    },
+                ) {
                     Text(stringResource(R.string.files_progress_cancel), color = Color(0xFFDC2626))
                 }
             },
@@ -3298,6 +3491,9 @@ private fun FileActionPanel(
     onExtract: () -> Unit,
     onExportFiles: () -> Unit,
     onExportZip: () -> Unit,
+    /** 「整个工作区的导入与导出」入口；仅工作区视图可见。 */
+    showWorkspaceTransfer: Boolean,
+    onWorkspaceTransfer: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -3359,6 +3555,10 @@ private fun FileActionPanel(
                 PanelRow(CommonR.drawable.ic_upload, R.string.files_export_files, onExportFiles)
                 PanelDivider()
                 PanelRow(CommonR.drawable.ic_file_zip, R.string.files_export_zip, onExportZip)
+                if (showWorkspaceTransfer) {
+                    PanelDivider()
+                    PanelRow(CommonR.drawable.ic_archive, R.string.files_workspace_transfer, onWorkspaceTransfer)
+                }
             }
         }
     }
@@ -3457,6 +3657,66 @@ private fun CaptureChoiceRow(labelRes: Int, onClick: () -> Unit) {
             text = stringResource(labelRes),
             fontSize = 14.sp,
             color = TextPrimary(),
+        )
+    }
+}
+
+/** 工作区导入 / 导出的单项：主标题 + 小字说明。 */
+@Composable
+private fun WorkspaceChoiceRow(
+    titleRes: Int,
+    subtitleRes: Int,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = stringResource(titleRes),
+            fontSize = 14.sp,
+            color = TextPrimary(),
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = stringResource(subtitleRes),
+            fontSize = 12.sp,
+            color = TextHint(),
+        )
+    }
+}
+
+/** 备份目录里的一个工作区压缩包：名称 + 大小 + 时间（样式参考备份管理对话框）。 */
+@Composable
+private fun WorkspaceArchiveRow(
+    entry: WorkspaceTransfer.WorkspaceArchive,
+    onClick: () -> Unit,
+) {
+    val time = remember(entry.createdAtMillis) {
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+            .format(Date(entry.createdAtMillis))
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+    ) {
+        Text(
+            text = entry.name,
+            fontSize = 14.sp,
+            color = TextPrimary(),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "${formatFileSize(entry.sizeBytes)} · $time",
+            fontSize = 12.sp,
+            color = TextHint(),
         )
     }
 }

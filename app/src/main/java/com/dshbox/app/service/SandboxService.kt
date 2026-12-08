@@ -320,7 +320,8 @@ class SandboxService : Service() {
             InstanceOpState.finish(result is AppResult.Success, (result as? AppResult.Failure)?.error?.message)
             result
         } catch (t: CancellationException) {
-            InstanceOpState.finish(false, "cancelled")
+            // 取消不算成功：走 finishCancelled，避免界面把「没做成」显示成「已完成」。
+            InstanceOpState.finishCancelled()
             throw t
         } catch (t: Throwable) {
             Log.e(TAG, "instance op $kind failed: ${t.message}", t)
@@ -480,6 +481,13 @@ class SandboxService : Service() {
             if (active == DshInstance.MAIN) sandboxManager.stopDsh()
             val restored = instanceRegistry.restoreBackup(name)
             if (restored is AppResult.Failure) return@runInstanceOp restored
+            // 旧备份可能是被旧版导出扩大过权限的（.credentials.yaml 0600→0644）；
+            // 还原后立即收紧，否则随后 startDsh 会被 credentials 插件拒绝。
+            runCatching {
+                com.dshbox.app.util.WorkspaceTransfer.repairOwnerOnlyCredentials(
+                    (application as DshApp).container.sandboxConfig.userDataDir,
+                )
+            }.onFailure { Log.w(TAG, "credentials permission repair after restore failed: ${it.message}") }
             if (active != DshInstance.MAIN) sandboxManager.stopDsh()
             setDshboxAssetsWritable(true, DshInstance.MAIN)
             try {
@@ -677,6 +685,25 @@ class SandboxService : Service() {
      */
     private suspend fun bootstrap() = BackgroundOps.runTracked {
         sandboxManager.initialize()
+        // 上一次「整个工作区导入」若**进程在事务中途异常退出**，会留下 `user-data.import-backup-*`
+        // 回滚目录（里面有导入前的旧数据）。这里做一次清扫：工作区空着就把回滚内容
+        // 移回去；工作区已有内容则**保留**回滚目录（旧数据不能删），只记日志上报路径。
+        runCatching {
+            val sweep = com.dshbox.app.util.WorkspaceTransfer.sweepRollbackDirs(
+                (application as DshApp).container.sandboxConfig.userDataDir,
+            )
+            sweep.restored.forEach { Log.w(TAG, "workspace import rollback restored: $it") }
+            sweep.kept.forEach { Log.w(TAG, "workspace import rollback kept (old data): $it") }
+        }.onFailure { Log.w(TAG, "workspace import rollback sweep failed: ${it.message}") }
+        // 旧版「整个工作区导出」把 0600 的 `.credentials.yaml` 改成了 0644，导入后 DSH
+        // 会以 "readable beyond its owner" 拒绝启动。启动时收紧一次（只收紧、不加权限），
+        // 让已经导入过旧包的用户自动恢复，不必手动 chmod。
+        runCatching {
+            val repaired = com.dshbox.app.util.WorkspaceTransfer.repairOwnerOnlyCredentials(
+                (application as DshApp).container.sandboxConfig.userDataDir,
+            )
+            if (repaired > 0) Log.w(TAG, "repaired owner-only credentials: $repaired")
+        }.onFailure { Log.w(TAG, "credentials permission repair failed: ${it.message}") }
         // 我方资产目录（.dsh/dshbox）平时只读（0555/0444），重写前先临时解锁、写完立刻固化回去
         // —— 见 hardenDshboxAssets 的 KDoc（为什么这样做、以及它挡得住什么挡不住什么）。
         setDshboxAssetsWritable(true)

@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
 import android.util.Log
 import java.util.zip.ZipFile
 
@@ -934,7 +935,10 @@ class DefaultSandboxManager(
                     ),
                 )
             }
-            swapRuntimeBody(staging, layerNames)
+            when (val r = swapRuntimeBody(staging, layerNames)) {
+                is AppResult.Failure -> return@withLock r
+                is AppResult.Success -> Unit
+            }
             // profile 与哨兵按最终三层重建（包内那份 profile 描述的是包的层，
             // 与"注入后的三层"未必一致；不重建会让 verifyLayersBroken 误判损坏）。
             // 重建失败必须 fail closed：返回 Success 会留下"profile 与磁盘现状
@@ -952,10 +956,35 @@ class DefaultSandboxManager(
             return@withLock AppResult.Success(Unit)
         } catch (t: Throwable) {
             Log.e(TAG, "importRuntimeBundle failed: ${t.message}", t)
-            return@withLock AppResult.Failure(AppError("BUNDLE_IMPORT_FAILED", "import failed: ${t.message}"))
+            val reason = importFailureReason(t)
+            return@withLock AppResult.Failure(
+                AppError("BUNDLE_IMPORT_FAILED", "import failed: $reason",
+                    userMessage = UiText.Res(R.string.bundle_import_failed, listOf(reason))),
+            )
         } finally {
             staging.deleteRecursively()
         }
+    }
+
+    /**
+     * 兜底异常里“真正原因”的提取，供 Toast/错误卡展示。
+     *
+     * 异常 message 常以绝对路径开头（`/data/user/0/.../x.pem: The source file
+     * doesn't exist.`），Toast 一行放不下，路径会把原因挤掉。这里：
+     * `FileSystemException` 直接取 `reason`；其余取最后一个冒号加空格之后的片段
+     * （盘符片段不含冒号加空格，不会被误切）。
+     * 完整 message 与堆栈仍然进 logcat 与 runtime-install.log。
+     */
+    private fun importFailureReason(t: Throwable): String {
+        // 限量遍历：库代码可以构造 cause 环（a.cause=b, b.cause=a），无上限会永久挂起。
+        val fsReason = generateSequence(t) { it.cause }
+            .take(16)
+            .filterIsInstance<java.nio.file.FileSystemException>()
+            .firstOrNull()
+            ?.reason
+        if (!fsReason.isNullOrBlank()) return fsReason
+        val message = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+        return message.substringAfterLast(": ").ifBlank { message }
     }
 
     /**
@@ -1024,12 +1053,16 @@ class DefaultSandboxManager(
                 AppError("BUNDLE_INCOMPLETE", "assembled runtime staging is missing base/android-side"),
             )
         }
-        swapRuntimeBody(staging, layerNames)
+        when (val r = swapRuntimeBody(staging, layerNames)) {
+            is AppResult.Failure -> return@withLock r
+            is AppResult.Success -> Unit
+        }
         // profile 与磁盘现状对齐：staging 不含 node 而已装 node 时，重建的 profile 会把
         // 保留的 node 一并声明（hash 现算 + 哨兵自愈），verifyLayersBroken 语义不破。
         if (!regenerateProfile()) {
             return@withLock AppResult.Failure(
-                AppError("BUNDLE_PROFILE_REBUILD", "cannot rebuild runtime-profile.json after layer swap"),
+                AppError("BUNDLE_PROFILE_REBUILD", "cannot rebuild runtime-profile.json after layer swap",
+                    userMessage = UiText.Res(R.string.bundle_profile_rebuild_failed)),
             )
         }
         Log.i(TAG, "installAssembledRuntime: assembled body installed (layers=$layerNames), dsh & user-data untouched")
@@ -1054,18 +1087,30 @@ class DefaultSandboxManager(
                 AppError("NODE_NO_BASE", "base layer not installed; import the Linux layer first"),
             )
         }
-        // 旧 node → previous/node（单副本），新 node 上位。
-        val nodeDir = File(runtimeDir, "node")
-        val prevNode = File(runtimeDir, "previous/node")
-        if (prevNode.exists()) prevNode.deleteRecursively()
-        if (nodeDir.exists() && !nodeDir.renameTo(prevNode)) nodeDir.deleteRecursively()
-        if (!stagingNodeDir.renameTo(nodeDir)) {
-            stagingNodeDir.copyRecursively(nodeDir, overwrite = true)
-            stagingNodeDir.deleteRecursively()
+        // 旧 node → previous/node（单副本），新 node 上位。与整体换层共用同一套
+        // fail-closed 检查和 runtime-install.log（previous 缺失时先建目录）。
+        val logsDir = config.logsDir
+        RuntimeInstallLog.write(logsDir, "node install start")
+        val previous = File(runtimeDir, "previous")
+        if (!mkdirsOrFail(previous)) {
+            RuntimeInstallLog.write(logsDir, "node install abort: cannot create previous/")
+            return@withLock AppResult.Failure(
+                AppError("RUNTIME_SWAP_DIR", "cannot create ${previous.absolutePath}",
+                    userMessage = UiText.Res(R.string.runtime_swap_dir_failed)),
+            )
+        }
+        when (val r = moveLayerToPrevious(runtimeDir, previous, "node", logsDir)) {
+            is AppResult.Failure -> return@withLock r
+            is AppResult.Success -> Unit
+        }
+        when (val r = placeLayerFromStaging(runtimeDir, "node", stagingNodeDir, logsDir)) {
+            is AppResult.Failure -> return@withLock r
+            is AppResult.Success -> Unit
         }
         if (!regenerateProfile()) {
             return@withLock AppResult.Failure(
-                AppError("BUNDLE_PROFILE_REBUILD", "cannot rebuild runtime-profile.json after node layer install"),
+                AppError("BUNDLE_PROFILE_REBUILD", "cannot rebuild runtime-profile.json after node layer install",
+                    userMessage = UiText.Res(R.string.bundle_profile_rebuild_failed)),
             )
         }
         Log.i(TAG, "installNodeLayer: node layer installed, profile regenerated, dsh & user-data untouched")
@@ -1148,32 +1193,165 @@ class DefaultSandboxManager(
      * 旧 body（base/node/android-side + profile）整体搬 runtime-current/previous/
      * （单副本，先删旧 previous），staging 的新 body 搬进 runtime-current。
      * dsh 层与 user-data 全程不碰。调用方持有 lifecycleMutex。
+     *
+     * 失败语义（关键）：每一步都**检查返回值并 fail closed**。旧实现把
+     * "新层 rename 失败" 吞给 `copyRecursively`，而后者在悬空软链上会抛
+     * "The source file doesn't exist."，最终被上层误报成"软件包索引获取失败"。
+     * 现在换层失败会带独立错误码与 runtime-install.log 记录返回给 UI。
      */
-    private fun swapRuntimeBody(staging: File, layerNames: List<String>) {
+    private fun swapRuntimeBody(staging: File, layerNames: List<String>): AppResult<Unit> {
         val runtimeDir = runtimeCurrentDir()
         val previous = File(runtimeDir, "previous")
-        // Move CURRENT body -> previous/ (single copy). DSH layer + user-data untouched.
+        val logsDir = config.logsDir
+        RuntimeInstallLog.write(logsDir, "swap start: layers=[${layerNames.joinToString(",")}]")
+        if (!mkdirsOrFail(runtimeDir) || !mkdirsOrFail(previous)) {
+            RuntimeInstallLog.write(logsDir, "swap abort: cannot create runtime-current/previous")
+            return AppResult.Failure(
+                AppError("RUNTIME_SWAP_DIR", "cannot create ${runtimeDir.absolutePath} or ${previous.absolutePath}",
+                    userMessage = UiText.Res(R.string.runtime_swap_dir_failed)),
+            )
+        }
+        // 1) 旧 body -> previous/（单副本，先清旧 previous）。
         for (layer in layerNames) {
-            val curLayer = File(runtimeDir, layer)
-            val prevLayer = File(previous, layer)
-            if (prevLayer.exists()) prevLayer.deleteRecursively()
-            if (curLayer.exists() && !curLayer.renameTo(prevLayer)) curLayer.deleteRecursively()
+            when (val r = moveLayerToPrevious(runtimeDir, previous, layer, logsDir)) {
+                is AppResult.Failure -> return r
+                is AppResult.Success -> Unit
+            }
         }
         val curProfile = File(runtimeDir, "runtime-profile.json")
         val prevProfile = File(previous, "runtime-profile.json")
         if (prevProfile.exists()) prevProfile.delete()
-        if (curProfile.exists()) curProfile.renameTo(prevProfile)
-        // Move the NEW body from staging into runtime-current.
+        if (curProfile.exists() && !runCatching { Files.move(curProfile.toPath(), prevProfile.toPath()) }
+                .onFailure { RuntimeInstallLog.write(logsDir, "old profile -> previous failed: ${it.message}", it) }
+                .isSuccess
+        ) {
+            curProfile.delete()
+            RuntimeInstallLog.write(logsDir, "old profile removed (move to previous failed)")
+        }
+        // 2) staging 的新 body 上位。rename 失败时用保留软链的整树复制兜底。
         for (layer in layerNames) {
             val srcLayer = File(staging, layer)
-            if (srcLayer.isDirectory) {
-                val destLayer = File(runtimeDir, layer)
-                if (!srcLayer.renameTo(destLayer)) srcLayer.copyRecursively(destLayer, overwrite = true)
+            if (!srcLayer.isDirectory) {
+                RuntimeInstallLog.write(logsDir, "new layer absent in staging, skipped: $layer")
+                continue
+            }
+            when (val r = placeLayerFromStaging(runtimeDir, layer, srcLayer, logsDir)) {
+                is AppResult.Failure -> return r
+                is AppResult.Success -> Unit
             }
         }
         val stagedProfile = File(staging, "runtime-profile.json")
         val targetProfile = File(runtimeDir, "runtime-profile.json")
-        if (stagedProfile.isFile) writeFileAtomically(stagedProfile.readText(), targetProfile)
+        if (stagedProfile.isFile && !writeFileAtomically(stagedProfile.readText(), targetProfile)) {
+            // 后续 regenerateProfile 会重建 profile，这里只留痕，不因此判整次换层失败。
+            RuntimeInstallLog.write(logsDir, "staged profile copy failed; regenerateProfile will rebuild it")
+        }
+        RuntimeInstallLog.write(logsDir, "swap done: layers=[${layerNames.joinToString(",")}]")
+        return AppResult.Success(Unit)
+    }
+
+    /** 确保 [dir] 存在；已存在但被同名文件占位时返回 false。 */
+    private fun mkdirsOrFail(dir: File): Boolean = dir.isDirectory || dir.mkdirs() || dir.isDirectory
+
+    /**
+     * 把当前层的旧副本搬进 previous/（单副本）。
+     *
+     * - previous 里的同名残留先彻底删除；删不净（仍在）就 fail closed，
+     *   不再继续——残留会让下一步 rename 撞 ENOTEMPTY，退化成合并复制。
+     * - 旧层 rename 失败时退化为删除（它本来就要被替换，previous 里有没有副本
+     *   不影响新层上位）；删除后仍有残留同样 fail closed。
+     */
+    private fun moveLayerToPrevious(
+        runtimeDir: File,
+        previous: File,
+        layer: String,
+        logsDir: File,
+    ): AppResult<Unit> {
+        val curLayer = File(runtimeDir, layer)
+        val prevLayer = File(previous, layer)
+        if (!curLayer.exists() && !Files.isSymbolicLink(curLayer.toPath())) {
+            RuntimeInstallLog.write(logsDir, "old layer absent: $layer")
+            return AppResult.Success(Unit)
+        }
+        if (prevLayer.exists()) {
+            val cleared = RuntimeLayerCleaner.delete(prevLayer)
+            if (!cleared.deleted) {
+                RuntimeInstallLog.write(logsDir, "fail: previous/$layer residue remains after delete: ${cleared.blocker}")
+                return AppResult.Failure(
+                    AppError("RUNTIME_SWAP_CLEAN_PREVIOUS", "cannot clear previous/$layer: residue remains (${cleared.blocker})",
+                        userMessage = UiText.Res(R.string.runtime_swap_previous_failed, listOf(layer))),
+                )
+            }
+            RuntimeInstallLog.write(logsDir, "cleared stale previous/$layer")
+        }
+        runCatching { Files.move(curLayer.toPath(), prevLayer.toPath()) }
+            .onSuccess { RuntimeInstallLog.write(logsDir, "old layer $layer -> previous/$layer") }
+            .onFailure { RuntimeInstallLog.write(logsDir, "rename old/$layer failed: ${it.message}; deleting old layer", it) }
+        if (prevLayer.exists()) return AppResult.Success(Unit)
+        // rename 没成：旧层直接删除。
+        val removed = RuntimeLayerCleaner.delete(curLayer)
+        if (!removed.deleted) {
+            RuntimeInstallLog.write(logsDir, "fail: cannot remove old layer $layer: ${removed.blocker}")
+            return AppResult.Failure(
+                AppError("RUNTIME_SWAP_MOVE_OLD", "cannot remove old layer $layer: residue remains (${removed.blocker})",
+                    userMessage = UiText.Res(R.string.runtime_swap_old_layer_failed, listOf(layer))),
+            )
+        }
+        RuntimeInstallLog.write(logsDir, "old layer $layer removed")
+        return AppResult.Success(Unit)
+    }
+
+    /**
+     * 把 staging 里的新层放到 runtime-current/[layer]。
+     *
+     * 目标位置先清残留（rename 要求目标不存在）；清不净就 fail closed，
+     * 绝不带着残留进入合并复制。rename 失败（跨文件系统等）时改用
+     * [RuntimeLayerCopier.copyPreservingLinks]——保留悬空软链，不再抛
+     * "The source file doesn't exist."。
+     */
+    private fun placeLayerFromStaging(
+        runtimeDir: File,
+        layer: String,
+        srcLayer: File,
+        logsDir: File,
+    ): AppResult<Unit> {
+        val destLayer = File(runtimeDir, layer)
+        if (destLayer.exists() || Files.isSymbolicLink(destLayer.toPath())) {
+            val cleared = RuntimeLayerCleaner.delete(destLayer)
+            if (!cleared.deleted) {
+                RuntimeInstallLog.write(logsDir, "fail: target $layer residue remains before install: ${cleared.blocker}")
+                return AppResult.Failure(
+                    AppError("RUNTIME_SWAP_CLEAN_TARGET", "cannot clear target layer $layer: residue remains (${cleared.blocker})",
+                        userMessage = UiText.Res(R.string.runtime_swap_new_layer_failed, listOf(layer))),
+                )
+            }
+            RuntimeInstallLog.write(logsDir, "cleared residue at target $layer")
+        }
+        val moved = runCatching { Files.move(srcLayer.toPath(), destLayer.toPath()) }
+        if (moved.isSuccess) {
+            RuntimeInstallLog.write(logsDir, "new layer $layer -> runtime-current (rename)")
+            return AppResult.Success(Unit)
+        }
+        RuntimeInstallLog.write(
+            logsDir,
+            "rename new/$layer failed: ${moved.exceptionOrNull()?.message}; copying tree (symlink-preserving)",
+            moved.exceptionOrNull(),
+        )
+        val copied = runCatching { RuntimeLayerCopier.copyPreservingLinks(srcLayer, destLayer) }
+        val stats = copied.getOrElse { t ->
+            RuntimeInstallLog.write(logsDir, "copy new/$layer failed: ${t.message}", t)
+            destLayer.deleteRecursively()
+            return AppResult.Failure(
+                AppError("RUNTIME_SWAP_COPY_NEW", "copy new layer $layer failed: ${t.message}",
+                    userMessage = UiText.Res(R.string.runtime_swap_new_layer_failed, listOf(layer))),
+            )
+        }
+        RuntimeInstallLog.write(
+            logsDir,
+            "new layer $layer copied: files=${stats.files} links=${stats.links} special=${stats.skippedSpecial}",
+        )
+        srcLayer.deleteRecursively()
+        return AppResult.Success(Unit)
     }
 
     /**

@@ -35,4 +35,9 @@
     <string name="npm_stage_done">Instalación completada</string>
     <string name="dsh_bundle_invalid">El archivo seleccionado no es un paquete de capa de DSH válido (falta node_modules/@deepseek-ai/dsh/lib/bin.js)</string>
     <string name="dsh_install_failed">No se pudo colocar la nueva capa de DSH (tanto rename como copy fallaron)</string>
+    <string name="runtime_swap_dir_failed">No se pudo preparar el directorio del entorno. Compruebe el espacio libre y reintente; si sigue fallando, exporte runtime-install.log desde Diagnóstico.</string>
+    <string name="runtime_swap_previous_failed">No se pudo borrar la copia anterior de la capa %1$s. Libere espacio o reinicie la aplicación y reintente.</string>
+    <string name="runtime_swap_old_layer_failed">No se pudo apartar la capa antigua %1$s. Reinicie la aplicación y reintente; si sigue fallando, exporte runtime-install.log desde Diagnóstico.</string>
+    <string name="runtime_swap_new_layer_failed">No se pudo colocar la nueva capa %1$s. Compruebe el espacio libre y reintente; si sigue fallando, exporte runtime-install.log desde Diagnóstico.</string>
+    <string name="bundle_import_failed">Fallo al importar el entorno: %1$s. Si sigue fallando, exporte runtime-install.log desde Diagnóstico.</string>
 </resources>
