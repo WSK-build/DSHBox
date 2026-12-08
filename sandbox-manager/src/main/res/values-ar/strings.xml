@@ -35,4 +35,9 @@
     <string name="npm_stage_done">اكتمل التثبيت</string>
     <string name="dsh_bundle_invalid">الملف المُختار ليس حزمة طبقة DSH صالحة (تفتقر إلى node_modules/@deepseek-ai/dsh/lib/bin.js)</string>
     <string name="dsh_install_failed">فشل وضع طبقة DSH الجديدة في مكانها (فشل كل من إعادة التسمية والنسخ)</string>
+    <string name="runtime_swap_dir_failed">تعذر تجهيز دليل بيئة التشغيل. تحقق من المساحة المتاحة وأعد المحاولة؛ وإذا تكرر الفشل فصدّر runtime-install.log من «التشخيص والسجلات».</string>
+    <string name="runtime_swap_previous_failed">تعذر مسح النسخة السابقة من الطبقة %1$s. حرّر مساحة تخزين أو أعد تشغيل التطبيق ثم أعد المحاولة.</string>
+    <string name="runtime_swap_old_layer_failed">تعذر إبعاد الطبقة القديمة %1$s. أعد تشغيل التطبيق ثم أعد المحاولة؛ وإذا تكرر الفشل فصدّر runtime-install.log من «التشخيص والسجلات».</string>
+    <string name="runtime_swap_new_layer_failed">تعذر وضع الطبقة الجديدة %1$s. تحقق من المساحة المتاحة وأعد المحاولة؛ وإذا تكرر الفشل فصدّر runtime-install.log من «التشخيص والسجلات».</string>
+    <string name="bundle_import_failed">فشل استيراد بيئة التشغيل: %1$s. إذا تكرر الفشل، فصدّر runtime-install.log من «التشخيص والسجلات».</string>
 </resources>

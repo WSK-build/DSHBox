@@ -35,13 +35,11 @@
 
 ## What's new
 
-Current version: **v1.6.0** (2026-12-06) — **Runtime layer split · Node.js version upgrade.**
+Current version: **v1.6.1** (2026-12-08) — **Debian layer import fix · Whole-workspace import and export.**
 
-1. **Node.js version upgrade and replacement**: a new mechanism for upgrading and replacing Node.js versions, adapting to the higher Node.js requirements of upstream DSH;
-2. **First-run setup flow**: improved the first-run setup flow;
-3. **Runtime layer split**: refactored the code structure and split the runtime into layers — android-side now lives in the source tree; base and node can be supplied either as pipeline-built offline bundles or assembled in-app from online sources;
-4. **DSH layer moved out of the APK**: the APK no longer ships DSH; new users install the latest published release (RC, not alpha) through the guide, while existing users upgrade or replace it in Settings;
-5. **Fixed** free DSH version replacement: an older DSH version is no longer overwritten by app startup.
+1. **One-tap import and export of the whole workspace (`/root/projects`)**: export to the shared-area `projects-backup`, and import back with either overwrite or incremental mode;
+2. **Fixed Debian runtime layer import failures**: fixes failed Debian runtime imports after an upgrade;
+3. **Clearer runtime failure reporting**: a layer swap failure is no longer misreported as a package index failure, and the runtime install log is now available for viewing and export in Diagnostics.
 
 See **[CHANGES.md](CHANGES.md)** for the complete changes in each version.
 
@@ -217,15 +215,20 @@ This floating ball is a persistent entry point on the phone's home screen, disti
 | Shared area `/root/share` | After authorization, creates or reuses the **DSHBox** folder in the phone's public storage; the system shared-file directory where the user can, in a controlled way, pick other public system directories and mount them under separate names into the sandbox shared area; **unmounting only removes the association and never deletes the source directory or files**. Contents of public shared directories are not automatically deleted when the app is uninstalled or reinstalled |
 
 - **Directories and views**: workspace `/root/projects`, the sandbox root (with the node and DSH layers overlaid) and shared-area entries; breadcrumb navigation, list / grid views, sorting by name / time / size, folder creation and multi-select batch operations
-- **New file** (added in v1.4.0): create an empty file directly in the current directory
-- **Install into the sandbox** (added in v1.4.0): select a `.deb` to unpack and install it into the sandbox directly
+- **New file**: create an empty file directly in the current directory
+- **Install into the sandbox**: select a `.deb` to unpack and install it into the sandbox directly
 - **Move to a chosen folder**: a full-screen destination picker (sandbox / workspace switching, folder creation, the source and its descendants grayed out to prevent cycles, cross-mount-point destination hints); three conflict strategies (overwrite / skip / auto-rename + apply to all remaining); same-volume `renameTo` first with copy fallback on failure (permission bits / timestamps preserved); “Rename” uses the same engine
 - **Import**: multi-select batch file import and archive extraction import, per-item conflict decisions, cancellation and a completion summary; fixed ZIP Chinese-name encoding, encrypted ZIPs explicitly rejected
 - **Export**: multi-select export to a directory (SAF), or package as ZIP
-- **External receiving and sharing** (added in v1.5.0): accepts files other apps send via “Share to” or “Open with another app” and lets you pick a save location, supporting multiple files and plain text; the file menu can directly raise the system share sheet, separate from the export function
+- **Whole-workspace import and export**: reachable from the “+” panel in the workspace view, aimed at data migration after an uninstall/reinstall, a device change, or troubleshooting:
+  - **Export the whole workspace**: packs `/root/projects` in full into `projects-backup-yyyyMMdd-HHmmss-SSS.tar.gz` under the shared-area `DSHBox/projects-backup`; permission bits and relative symlinks are preserved, the archive is written as `.part` and renamed, and export does not stop any service
+  - **Import a workspace archive (overwrite)**: replaces `/root/projects` as a whole; DSH is stopped automatically before the import and restarted in its previous state afterwards; the replacement is transactional and rolls back on failure
+  - **Import a workspace archive (incremental)**: merges directories recursively; for a same-named file the sizes are compared first and then the bytes — identical content is skipped, otherwise the existing file is kept and the archived copy gets a `-1` / `-2` suffix, so user files are never deleted
+  - **`.dsh` handling**: before importing, the current `.dsh` is renamed to `projects/.dsh-backup-<time>` and the `.dsh` from the archive is put in place; the previous instance data can be restored with one tap from Settings → DSH version and reset → Backup management
+- **External receiving and sharing**: accepts files other apps send via “Share to” or “Open with another app” and lets you pick a save location, supporting multiple files and plain text; the file menu can directly raise the system share sheet, separate from the export function
 - **Global search**: across sandbox + workspace, searching filenames and contents at once, with matching snippets in results
 - **Risk protection**: system directories / node / DSH layers / `.dsh` are labeled by risk level, with strong confirmation before write operations
-- **Container file access (new in v1.5.6)**: the system file picker now exposes a merged guest /root view covering the `projects` workspace, `share/<mount>` shared area and the rest of guest home; supports browsing, reading and writing, and the three segment roots cannot be renamed.
+- **Container file access**: the system file picker now exposes a merged guest /root view covering the `projects` workspace, `share/<mount>` shared area and the rest of guest home; supports browsing, reading and writing, and the three segment roots cannot be renamed.
 
 - **Universal file viewer / editor** — a three-tier classification of magic bytes + content sniffing + extension ensures every file has an interface:
 
@@ -243,9 +246,9 @@ This floating ball is a persistent entry point on the phone's home screen, disti
 ### 9. Terminal
 
 - Multiple windows: a sandbox terminal (full PRoot Debian environment with bash / vim / htop / node / npm / apt / git / python3 / ssh working out of the box) / a restricted-shell fallback, with a floating control panel to create / switch / close
-- **Direct DSH CLI access** (added in v1.4.0): run the official `dsh` commands (web / headless / tui / plugin) directly in the sandbox, the same DSH and the same profile as the web page
+- **Direct DSH CLI access**: run the official `dsh` commands (web / headless / tui / plugin) directly in the sandbox, the same DSH and the same profile as the web page
 - **Developer-mode commands**: after enabling the corresponding switch, the full `adb` is available in the sandbox; when the Root channel is on and the device is authorized, `android-root` is available. Turning a switch off removes the corresponding command entry
-- **Bundled utility fill-in** (added in v1.4.0): system tools AI commonly needs for tasks, such as `jq`, `sqlite3`, `patch`, `nano` and `strings` (binutils); the tool bundle **self-heals** — if tools are found missing after a layer swap or upgrade, they are reinstalled automatically, with no need to clear data and start over
+- **Bundled utility fill-in**: system tools AI commonly needs for tasks, such as `jq`, `sqlite3`, `patch`, `nano` and `strings` (binutils); the tool bundle **self-heals** — if tools are found missing after a layer swap or upgrade, they are reinstalled automatically, with no need to clear data and start over
 - A two-row auxiliary key bar (ESC / TAB / HOME / END / sticky CTRL / paste / arrow keys / page keys / backspace / delete, DECCKM-aware), with pinch-to-zoom font size 8–40sp
 - Based on Termux terminal-emulator / terminal-view (v0.118.0, unmodified) + the in-house `terminal-session` layer
 
@@ -259,7 +262,7 @@ This floating ball is a persistent entry point on the phone's home screen, disti
 | Node.js version selection (inside the online node import) | Three version presets, collapsed by default and expanded by tapping the title: **26.14.0** (Recommended, the default for new installs) / **24.23.0** (Compatible) / **24.19.0** (Legacy fallback, emergency use only). Switching a preset re-probes the availability of the corresponding sources; the “currently installed” marker and the “incompatible” verdict are shown on the same page, and the source is the actual version inside the layer rather than a configured declaration |
 | Reset & backup management | Reset the main instance to a fresh state with one tap (automatic backup before reset, or direct delete, with strong confirmation; only instance data is reset, project files are kept); the backup list is sorted by time with readable date names, supporting per-item restore / delete (no "delete all"), with reversible restore that keeps the original backup |
 | Update DSH (offline import) | Single-file layer packages `.tar.zst / .tar.gz / .tar / .tgz` (or a zip containing a layer package), staged extraction → shape validation → atomic layer swap, leaving no half-finished artifacts on failure |
-| Install the runtime online | The entry is “Install the runtime package online”, which probes mirrors separately for the **Linux (minimal Debian) layer / Node.js layer** (reachability and latency), downloads, verifies GPG signatures, trims and assembles into layers; install as soon as a usable mirror is selected without waiting for all probes (v1.5.3); step-by-step progress, cancellable, with failures categorized by cause (mirror missing packages / verification failure / insufficient space, etc.); any layer can be reset at any time |
+| Install the runtime online | The entry is “Install the runtime package online”, which probes mirrors separately for the **Linux (minimal Debian) layer / Node.js layer** (reachability and latency), downloads, verifies GPG signatures, trims and assembles into layers; install as soon as a usable mirror is selected without waiting for all probes; step-by-step progress, cancellable, with failures categorized by cause (mirror missing packages / verification failure / insufficient space, etc.); any layer can be reset at any time |
 | Import a runtime package offline | Replaces base / node / android-side as a whole package, with per-layer SHA-256 verification and one `previous/` copy for rollback (see below); since v1.4.0 it is not distributed inside the APK but is still provided separately on the Release page, equivalent to the online path. |
 
 - Missing-library precheck before a Node.js upgrade: if a system library the new version needs is absent from the current Debian layer (for example `libatomic.so.1` for Node 26), installation is stopped at the confirmation step and the user is guided straight to updating the Linux layer, so no environment is installed that cannot start.
@@ -267,7 +270,7 @@ This floating ball is a persistent entry point on the phone's home screen, disti
 
 #### (2) Diagnostics and logs
 
-DSH / sandbox / guest command logs can be scrolled, copied and exported; rendering diagnostics distinguish the System provider, Gecko version, page document state, main-thread APIs, the Worker environment and known visual capabilities, and never treat load completion or a version number alone as proof that the page is usable
+DSH / sandbox / guest command logs plus the runtime install log can be scrolled, copied and exported; rendering diagnostics distinguish the System provider, Gecko version, page document state, main-thread APIs, the Worker environment and known visual capabilities, and never treat load completion or a version number alone as proof that the page is usable
 
 #### (3) General settings
 

@@ -320,6 +320,27 @@
     <string name="files_progress_prepare">Preparando…</string>
     <string name="files_progress_title">Trabajando</string>
     <string name="files_progress_zipping">Empaquetando…</string>
+    <string name="files_workspace_transfer">Importar y exportar todo el espacio de trabajo</string>
+    <string name="files_workspace_export">Exportar todo el espacio de trabajo</string>
+    <string name="files_workspace_export_hint">Exportar a /share/DSHBox/projects-backup</string>
+    <string name="files_workspace_import_overwrite">Importar archivo del espacio de trabajo (sobrescribir)</string>
+    <string name="files_workspace_import_incremental">Importar archivo del espacio de trabajo (combinar)</string>
+    <string name="files_workspace_import_hint">Importar /share/DSHBox/projects-backup a root/projects</string>
+    <string name="files_workspace_picker_title">Selecciona un archivo del espacio de trabajo</string>
+    <string name="files_workspace_picker_empty">No hay ningún archivo del espacio de trabajo en projects-backup</string>
+    <string name="files_workspace_progress_export">Exportando el espacio de trabajo…</string>
+    <string name="files_workspace_progress_extract">Extrayendo el archivo del espacio de trabajo…</string>
+    <string name="files_workspace_progress_apply">Aplicando el archivo del espacio de trabajo…</string>
+    <string name="files_workspace_export_done">Espacio de trabajo exportado: %1$s</string>
+    <string name="files_workspace_import_done">Espacio de trabajo importado (%1$d elementos)</string>
+    <string name="files_workspace_busy">Hay otra operación en curso. Reinténtala cuando termine.</string>
+    <string name="files_workspace_not_writable">La carpeta de copias de seguridad no se puede escribir</string>
+    <string name="files_workspace_no_space">No hay suficiente espacio en el volumen compartido: necesita %1$s, hay %2$s</string>
+    <string name="files_workspace_archive_missing">No se encontró el archivo del espacio de trabajo</string>
+    <string name="files_workspace_archive_invalid">El archivo del espacio de trabajo no es válido</string>
+    <string name="files_workspace_dsh_restart_failed">Espacio de trabajo importado, pero DSH no pudo reiniciarse: %1$s</string>
+    <string name="files_workspace_partial_failure">La importación del espacio de trabajo terminó con %1$d elemento(s) fallido(s); se conservaron los archivos existentes.</string>
+    <string name="files_workspace_apply_not_cancellable">Escribiendo el espacio de trabajo ahora; no se puede cancelar a mitad de la operación.</string>
     <string name="files_refresh">Actualizar</string>
     <string name="files_rename">Renombrar</string>
     <string name="files_rename_confirm">Aceptar</string>
@@ -395,9 +416,9 @@
     <string name="home_metrics_memory">Memoria</string>
     <string name="home_metrics_storage">Almacenamiento</string>
     <string name="home_update_highlights_title">Novedades de la versión (v%1$s)</string>
-    <string name="home_update_highlights_added">Añadido:\n1. Actualización y sustitución de la versión de Node.js, para adaptarse a los requisitos más altos de DSH.</string>
-    <string name="home_update_highlights_fixed">Corregido:\n1. Corrección del reemplazo libre de versiones DSH: una versión anterior ya no se sobrescribe al iniciar la app.</string>
-    <string name="home_update_highlights_improved">Mejorado:\n1. Mejora de la guía de instalación inicial.\n2. Reestructuración del runtime: android-side pasa al código fuente de la app; base y node admiten paquetes offline generados en la pipeline o ensamblaje online dentro de la app.\n3. Separación de la capa DSH del APK: el APK ya no incluye DSH; los nuevos usuarios instalan la última versión publicada (RC, no alpha) desde la guía, y los existentes la actualizan o sustituyen en Ajustes.</string>
+    <string name="home_update_highlights_added">Añadido:\n1. Exportación e importación de todo el espacio de trabajo (root/projects) con un toque: exportar al área compartida projects-backup e importar en modo sobrescribir o fusionar.</string>
+    <string name="home_update_highlights_fixed">Corregido:\n1. Corrección del fallo al importar la capa de entorno de ejecución de Debian.</string>
+    <string name="home_update_highlights_improved">Mejorado:\n1. Un fallo al cambiar de capa ya no se notifica como fallo del índice de paquetes, y el registro de instalación del entorno puede verse y exportarse desde Diagnóstico.</string>
     <string name="home_update_highlights_support">Este proyecto se mantiene en tiempo libre. Si te resulta útil, considera darle una estrella.</string>
     <string name="home_update_highlights_star">Estrella en GitHub</string>
     <string name="home_update_highlights_feedback">Enviar comentarios</string>
@@ -450,6 +471,7 @@
     <string name="instance_op_running">Operación en curso…</string>
     <string name="instance_op_failed">Operación fallida</string>
     <string name="instance_op_success">Operación completada</string>
+    <string name="instance_op_cancelled">Operación cancelada</string>
     <string name="instance_section_instances">Instancias</string>
     <string name="instance_switch_to_main">Cambiar a la instancia principal</string>
     <string name="instance_switch_to_emergency">Cambiar a la instancia de emergencia</string>
@@ -1083,4 +1105,7 @@
     <string name="signal_done_title">Conversación completada</string>
     <string name="signal_notify_toggle">Notificación de fin</string>
     <string name="signal_vibrate_toggle">Vibrar al completar</string>
+    <string name="diagnostics_log_runtime_install">Registro de instalación del entorno</string>
+    <string name="online_err_assemble">No se pudo ensamblar el entorno: %1$s</string>
+    <string name="online_err_install">No se pudieron escribir los archivos del entorno (%1$s). La descarga se completó, así que no es un problema del espejo; reintente y, si sigue fallando, exporte runtime-install.log desde Diagnóstico.</string>
     </resources>

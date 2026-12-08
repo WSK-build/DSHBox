@@ -392,6 +392,7 @@ fun SettingsScreen(
                                 "process-dsh.log",
                                 "process-sandbox.log",
                                 "process-guest.log",
+                                "runtime-install.log",
                             )) {
                                 for (suffix in listOf(".prev", "")) {
                                     val file = File(logsDir, fileName + suffix)

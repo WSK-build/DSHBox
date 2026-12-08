@@ -246,7 +246,12 @@
   }
 
   /**
-   * 从 Release 说明里抽取要点。
+   * 从 Release 说明里抽取要点（按正文出现顺序；**不截断**，截取深度由各板块自定）。
+   *
+   * 结构判定：优先用「- 要点」列表，只有整篇没有任何要点时才退回「**标题**：说明」。
+   * 不能反过来「有标题行就用标题行」——双语发布说明里常见一行
+   * `**Highlights**: …` 的概括句，它会命中标题形态，从而把下面真正的要点全部丢弃。
+   *
    * @returns {Array<{title: string, body: string}>}
    */
   function parseReleaseNotes(body) {
@@ -290,9 +295,27 @@
       }
     }
 
-    /* 优先用「加粗标题」结构；没有才退回要点列表 */
-    var chosen = bold.length ? bold : bullets;
-    return chosen.slice(0, MAX_NOTES);
+    return bullets.length ? bullets : bold;
+  }
+
+  /** 文本是否含中日韩统一表意文字（用于区分双语发布说明里的两种语种段落）。 */
+  function isChineseText(text) {
+    return /[\u4e00-\u9fff]/.test(String(text || ""));
+  }
+
+  /**
+   * 按当前界面语言筛选要点。
+   *
+   * 发布说明是双语的（中文段 + 英文段各一份要点），不过滤会导致中文界面看到
+   * 英文条目、英文界面看到中文条目。单语说明过滤后为空时退回全部，避免板块空白。
+   */
+  function pickNotesForLang(notes, lang) {
+    if (!notes.length) return notes;
+    var zh = lang === "zh";
+    var wanted = notes.filter(function (note) {
+      return isChineseText((note.title || "") + " " + (note.body || "")) === zh;
+    });
+    return wanted.length ? wanted : notes;
   }
 
   /** 渲染一条要点（标题 + 正文；无标题时只渲染正文）。 */
@@ -310,7 +333,11 @@
   }
 
   function applyReleaseNotes(release) {
-    var notes = parseReleaseNotes(release && release.body);
+    /* 双语说明按当前界面语言筛选一次，两处板块共用同一份结果。 */
+    var notes = pickNotesForLang(
+      parseReleaseNotes(release && release.body),
+      document.documentElement.lang === "zh" ? "zh" : "en"
+    );
     var tag = (release && release.tag_name) || "";
     var dateText = "";
     if (release && release.published_at) {
@@ -382,20 +409,30 @@
 
   var FACT_SELECTOR = "[data-fact]";
 
-  /** 运行环境包：名字含 runtime 的 `.zip`（如 dshapp-runtime-debian-arm64-0.1.0.zip）。 */
+  /**
+   * 运行环境整包：名字含 runtime 的归档。
+   *
+   * 历史产物用 `.zip`，现行产物是 `.tar.zst`（如
+   * `dshapp-runtime-debian-arm64-0.1.0.tar.zst`）——只认 `.zip` 会永远取不到体积。
+   */
   function selectRuntimeBundle(assets) {
     return (
       (assets || []).find(function (asset) {
-        return /\.zip$/i.test(asset.name) && /runtime/i.test(asset.name);
+        return /runtime/i.test(asset.name) && /\.(zip|tar\.zst|tar\.gz|tgz)$/i.test(asset.name);
       }) || null
     );
   }
 
-  /** DSH 层：按 DSH 版本命名的 `.tar.zst`（如 0.1.5-rc.2.tar.zst）。 */
+  /**
+   * DSH 层：按 DSH 版本命名的 `.tar.zst`（如 `0.2.2-rc.5.tar.zst`）。
+   *
+   * 必须排除运行环境整包——它的名字也以 `.tar.zst` 结尾，靠资产顺序“碰巧”
+   * 排除会在顺序变化时把 `dshapp-runtime-debian-arm64-0.1.0` 当成 DSH 版本显示。
+   */
   function selectDshLayer(assets) {
     return (
       (assets || []).find(function (asset) {
-        return /\.tar\.zst$/i.test(asset.name);
+        return /\.tar\.zst$/i.test(asset.name) && !/runtime/i.test(asset.name);
       }) || null
     );
   }

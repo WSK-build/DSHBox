@@ -331,6 +331,27 @@
     <string name="files_progress_prepare">Подготовка…</string>
     <string name="files_progress_title">Выполняется</string>
     <string name="files_progress_zipping">Упаковка…</string>
+    <string name="files_workspace_transfer">Импорт и экспорт всего рабочего пространства</string>
+    <string name="files_workspace_export">Экспорт всего рабочего пространства</string>
+    <string name="files_workspace_export_hint">Экспорт в /share/DSHBox/projects-backup</string>
+    <string name="files_workspace_import_overwrite">Импорт архива рабочего пространства (перезапись)</string>
+    <string name="files_workspace_import_incremental">Импорт архива рабочего пространства (дополнение)</string>
+    <string name="files_workspace_import_hint">Импорт /share/DSHBox/projects-backup в root/projects</string>
+    <string name="files_workspace_picker_title">Выберите архив рабочего пространства</string>
+    <string name="files_workspace_picker_empty">В projects-backup нет архива рабочего пространства</string>
+    <string name="files_workspace_progress_export">Экспорт рабочего пространства…</string>
+    <string name="files_workspace_progress_extract">Распаковка архива рабочего пространства…</string>
+    <string name="files_workspace_progress_apply">Применение архива рабочего пространства…</string>
+    <string name="files_workspace_export_done">Рабочее пространство экспортировано: %1$s</string>
+    <string name="files_workspace_import_done">Рабочее пространство импортировано (%1$d элементов)</string>
+    <string name="files_workspace_busy">Другая операция выполняется. Повторите после её завершения.</string>
+    <string name="files_workspace_not_writable">Папка резервных копий недоступна для записи</string>
+    <string name="files_workspace_no_space">Недостаточно места на общем томе: нужно %1$s, доступно %2$s</string>
+    <string name="files_workspace_archive_missing">Архив рабочего пространства не найден</string>
+    <string name="files_workspace_archive_invalid">Некорректный архив рабочего пространства</string>
+    <string name="files_workspace_dsh_restart_failed">Рабочее пространство импортировано, но DSH не удалось перезапустить: %1$s</string>
+    <string name="files_workspace_partial_failure">Импорт рабочего пространства завершён с ошибкой в %1$d элементе(ах); существующие файлы сохранены.</string>
+    <string name="files_workspace_apply_not_cancellable">Идёт запись рабочего пространства; отменить на этом этапе нельзя.</string>
     <string name="files_refresh">Обновить</string>
     <string name="files_rename">Переименовать</string>
     <string name="files_rename_confirm">ОК</string>
@@ -406,9 +427,9 @@
     <string name="home_metrics_memory">Память</string>
     <string name="home_metrics_storage">Хранилище</string>
     <string name="home_update_highlights_title">Главное в обновлении (v%1$s)</string>
-    <string name="home_update_highlights_added">Добавлено:\n1. Обновление и замена версии Node.js с учётом повышенных требований DSH.</string>
-    <string name="home_update_highlights_fixed">Исправлено:\n1. Исправлена свободная замена версии DSH: старая версия больше не перезаписывается при запуске приложения.</string>
-    <string name="home_update_highlights_improved">Улучшено:\n1. Улучшена инструкция первичной установки.\n2. Оптимизирована структура кода и разделение слоёв среды выполнения: android-side перенесён в исходники приложения; base и node поддерживают офлайн-пакеты из конвейера или онлайн-сборку в приложении.\n3. Слой DSH вынесен из APK: APK больше не содержит DSH; новые пользователи устанавливают последнюю опубликованную версию (RC, не alpha) из инструкции, существующие — обновляют или заменяют её в настройках.</string>
+    <string name="home_update_highlights_added">Добавлено:\n1. Экспорт и импорт всего рабочего пространства (root/projects) одним нажатием: экспорт в общую область projects-backup, импорт с перезаписью или объединением.</string>
+    <string name="home_update_highlights_fixed">Исправлено:\n1. Исправлен сбой импорта слоя среды выполнения Debian.</string>
+    <string name="home_update_highlights_improved">Улучшено:\n1. Сбой смены слоёв больше не выдаётся за ошибку получения индекса пакетов; журнал установки среды теперь доступен для просмотра и экспорта в разделе «Диагностика и журналы».</string>
     <string name="home_update_highlights_support">Проект поддерживается в свободное время. Если он вам полезен, поставьте звезду.</string>
     <string name="home_update_highlights_star">Звезда на GitHub</string>
     <string name="home_update_highlights_feedback">Отправить отзыв</string>
@@ -461,6 +482,7 @@
     <string name="instance_op_running">Операция выполняется…</string>
     <string name="instance_op_failed">Операция не удалась</string>
     <string name="instance_op_success">Операция завершена</string>
+    <string name="instance_op_cancelled">Операция отменена</string>
     <string name="instance_section_instances">Экземпляры</string>
     <string name="instance_switch_to_main">Переключиться на основной экземпляр</string>
     <string name="instance_switch_to_emergency">Переключиться на аварийный экземпляр</string>
@@ -1094,4 +1116,7 @@
     <string name="signal_done_title">Диалог завершён</string>
     <string name="signal_notify_toggle">Уведомление о завершении</string>
     <string name="signal_vibrate_toggle">Вибрация при завершении</string>
+    <string name="diagnostics_log_runtime_install">Журнал установки среды</string>
+    <string name="online_err_assemble">Не удалось собрать среду: %1$s</string>
+    <string name="online_err_install">Не удалось записать файлы среды (%1$s). Загрузка завершилась успешно, поэтому проблема не в зеркале; повторите попытку, а если ошибка повторяется, экспортируйте runtime-install.log из раздела «Диагностика и журналы».</string>
     </resources>

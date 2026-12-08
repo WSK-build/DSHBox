@@ -280,6 +280,13 @@ internal fun InstanceManagerScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )
+                } else if (op.lastCancelled) {
+                    // 取消不是失败：中性色提示，不显示红色失败文案。
+                    Text(
+                        text = stringResource(R.string.instance_op_cancelled),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else if (op.lastSuccess == true) {
                     Text(
                         text = stringResource(R.string.instance_op_success),

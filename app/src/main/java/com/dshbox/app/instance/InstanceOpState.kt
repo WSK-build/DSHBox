@@ -10,8 +10,23 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 object InstanceOpState {
 
-    /** 操作类别标签（用于界面文案与日志）。 */
-    enum class Kind { SWITCH, CREATE_EMERGENCY, DELETE_EMERGENCY, REPAIR_LAYER, RESET_MAIN, RESTORE_BACKUP, DELETE_BACKUP }
+    /**
+     * 操作类别标签（用于界面文案与日志）。
+     *
+     * [WORKSPACE_TRANSFER]：整个工作区的导入 / 导出。它会整体替换 `user-data` 里的
+     * `.dsh`，因此必须与「切换实例 / 重置主实例 / 还原备份」互斥——同一把锁
+     * （[tryBegin] / [finish]）就是这条互斥的实现。
+     */
+    enum class Kind {
+        SWITCH,
+        CREATE_EMERGENCY,
+        DELETE_EMERGENCY,
+        REPAIR_LAYER,
+        RESET_MAIN,
+        RESTORE_BACKUP,
+        DELETE_BACKUP,
+        WORKSPACE_TRANSFER,
+    }
 
     data class State(
         val running: Boolean = false,
@@ -20,6 +35,8 @@ object InstanceOpState {
         val error: String? = null,
         /** 最近一次操作是否成功（空闲时为 null）。 */
         val lastSuccess: Boolean? = null,
+        /** 最近一次操作是否被取消（取消**不算成功**）。 */
+        val lastCancelled: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -35,6 +52,26 @@ object InstanceOpState {
     }
 
     fun finish(success: Boolean, error: String? = null) {
-        _state.value = _state.value.copy(running = false, error = error, lastSuccess = success)
+        _state.value = _state.value.copy(
+            running = false,
+            error = error,
+            lastSuccess = success,
+            lastCancelled = false,
+        )
+    }
+
+    /**
+     * 操作被取消：**不算成功**（`lastSuccess = false`）。
+     *
+     * [error] 置 **null**：取消不是「失败」，红色失败文案不该出现；取消状态由
+     * [State.lastCancelled] 承载，由界面自行决定怎么呈现。
+     */
+    fun finishCancelled() {
+        _state.value = _state.value.copy(
+            running = false,
+            error = null,
+            lastSuccess = false,
+            lastCancelled = true,
+        )
     }
 }

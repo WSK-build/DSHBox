@@ -35,4 +35,9 @@
     <string name="npm_stage_done">Installation terminée</string>
     <string name="dsh_bundle_invalid">Le fichier sélectionné n\'est pas un paquet de couche DSH valide (il manque node_modules/@deepseek-ai/dsh/lib/bin.js)</string>
     <string name="dsh_install_failed">Impossible de mettre en place la nouvelle couche DSH (rename et copy ont tous deux échoué)</string>
+    <string name="runtime_swap_dir_failed">Impossible de préparer le dossier de l\'environnement. Vérifiez l\'espace libre et réessayez ; si le problème persiste, exportez runtime-install.log depuis Diagnostic.</string>
+    <string name="runtime_swap_previous_failed">Impossible d\'effacer l\'ancienne copie de la couche %1$s. Libérez de l\'espace ou redémarrez l\'application, puis réessayez.</string>
+    <string name="runtime_swap_old_layer_failed">Impossible de mettre de côté l\'ancienne couche %1$s. Redémarrez l\'application et réessayez ; si le problème persiste, exportez runtime-install.log depuis Diagnostic.</string>
+    <string name="runtime_swap_new_layer_failed">Impossible de placer la nouvelle couche %1$s. Vérifiez l\'espace libre et réessayez ; si le problème persiste, exportez runtime-install.log depuis Diagnostic.</string>
+    <string name="bundle_import_failed">Échec de l\'import de l\'environnement : %1$s. Si le problème persiste, exportez runtime-install.log depuis Diagnostic.</string>
 </resources>

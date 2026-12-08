@@ -35,4 +35,9 @@
     <string name="npm_stage_done">Установка завершена</string>
     <string name="dsh_bundle_invalid">Выбранный файл не является допустимым пакетом слоя DSH (отсутствует node_modules/@deepseek-ai/dsh/lib/bin.js)</string>
     <string name="dsh_install_failed">Не удалось установить новый слой DSH (и переименование, и копирование завершились неудачей)</string>
+    <string name="runtime_swap_dir_failed">Не удалось подготовить каталог среды. Проверьте свободное место и повторите попытку; если ошибка повторяется, экспортируйте runtime-install.log из раздела «Диагностика и журналы».</string>
+    <string name="runtime_swap_previous_failed">Не удалось очистить предыдущую копию слоя %1$s. Освободите место или перезапустите приложение и повторите попытку.</string>
+    <string name="runtime_swap_old_layer_failed">Не удалось убрать старый слой %1$s. Перезапустите приложение и повторите попытку; если ошибка повторяется, экспортируйте runtime-install.log из раздела «Диагностика и журналы».</string>
+    <string name="runtime_swap_new_layer_failed">Не удалось разместить новый слой %1$s. Проверьте свободное место и повторите попытку; если ошибка повторяется, экспортируйте runtime-install.log из раздела «Диагностика и журналы».</string>
+    <string name="bundle_import_failed">Не удалось импортировать среду: %1$s. Если ошибка повторяется, экспортируйте runtime-install.log из раздела «Диагностика и журналы».</string>
 </resources>

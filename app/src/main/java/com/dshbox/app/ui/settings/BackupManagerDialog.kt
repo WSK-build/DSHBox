@@ -80,6 +80,7 @@ fun BackupManagerDialog(onDismiss: () -> Unit) {
                         text = when {
                             op.running -> stringResource(R.string.instance_op_running)
                             op.error != null -> stringResource(R.string.instance_op_failed) + ": " + op.error
+                            op.lastCancelled -> stringResource(R.string.instance_op_cancelled)
                             op.lastSuccess == true -> stringResource(R.string.instance_op_success)
                             else -> ""
                         },

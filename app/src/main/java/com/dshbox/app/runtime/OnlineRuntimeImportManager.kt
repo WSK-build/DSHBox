@@ -94,8 +94,9 @@ data class OnlineSourceProbe(
  *   内容寻址缓存断点续传）→ 安全解包 → dpkg 库（install ok installed，设备上
  *   dpkg configure 在设备侧不可行）→ 宿主侧补齐
  *   （ldconfig + alternatives 符号链接 + /etc 骨架 + env.d）→ 裁剪 → 三级自检 →
- *   现算 hash 生成 profile（**不含 node**）→ installAssembledRuntime → DSH 基线 →
- *   启动沙箱（node 已在位时才顺带启动 DSH）。
+ *   现算 hash 生成 profile（**不含 node**）→ 组装完成后再统一 installAssembledRuntime
+ *   （换层失败不重试其它镜像）→ 启动沙箱（node 已在位时才顺带启动 DSH）。
+ *   DSH 层不在此流程装配，由新手引导/设置页独立安装。
  * - node 流程：镜像探测 → SHASUMS256 锚定下载 → 解包剥前缀 → installNodeLayer
  *   （旧 node→previous，按在位层重建 profile）→ DSH 基线（缺失时）→ 启动沙箱与 DSH。
  *   要求 base 层已在位（先导入 Linux 层）。
@@ -174,7 +175,11 @@ class OnlineRuntimeImportManager(
             "Installed-Size" to 140,
         )
 
-        /** dpkg 包数下限（随包层为 159）。 */
+        /**
+         * dpkg 包数下限。在线清单为 159 个 deb（Depends/Pre-Depends 闭包）；随包
+         * status 为 160 = 159 + debootstrap 注入的 usr-is-merged（纯文档断言包，
+         * 无包依赖它，不在清单内属预期）。留 4 个余量，避免清单微调即失败。
+         */
         private const val MIN_DPKG_PACKAGE_COUNT = 155
 
         /** dpkg 自建元数据的代表项（缺则说明 S5b 未生效）。 */
@@ -284,7 +289,7 @@ class OnlineRuntimeImportManager(
                     val result = runCatching { runDebianImport(sources) }.getOrElse { t ->
                         Log.w(tag, "debian import threw: ${t.message}", t)
                         AppResult.Failure(AppError("ONLINE_ATTEMPT_FAILED", t.message ?: "failed",
-                            userMessage = UiText.Res(R.string.online_err_index, listOf(t.message ?: ""))))
+                            userMessage = UiText.Res(R.string.online_err_assemble, listOf(t.message ?: ""))))
                     }
                     if (result is AppResult.Failure) Log.w(tag, "debian import failed: ${result.error.code}")
                     _debianState.value = _debianState.value.copy(
@@ -350,6 +355,7 @@ class OnlineRuntimeImportManager(
             staging.mkdirs()
             try {
                 var lastFailure: AppError? = null
+                var assembled = false
                 for (source in sources) {
                     if (debianCancelled) {
                         return@withContext AppResult.Failure(AppError("ONLINE_CANCELLED", "cancelled",
@@ -359,18 +365,54 @@ class OnlineRuntimeImportManager(
                     val attempt = runCatching {
                         attemptDebianSource(source, manifest, debArch, staging, debCache)
                     }.getOrElse { t ->
+                        // 组装阶段的意外异常：留完整栈给 logcat；文案不再冒充"索引获取失败"。
+                        Log.e(tag, "assemble from ${source.url} failed", t)
                         AppResult.Failure(AppError("ONLINE_ATTEMPT_FAILED", t.message ?: "failed",
-                            userMessage = UiText.Res(R.string.online_err_index, listOf(t.message ?: ""))))
+                            userMessage = UiText.Res(R.string.online_err_assemble, listOf(t.message ?: ""))))
                     }
-                    if (attempt is AppResult.Success) return@withContext attempt
+                    if (attempt is AppResult.Success) {
+                        assembled = true
+                        break
+                    }
                     lastFailure = (attempt as AppResult.Failure).error
                     appendLog(_debianState, "· source failed: ${lastFailure.message}")
                     File(staging, "base").deleteRecursively()
                     File(staging, "android-side").deleteRecursively()
                     File(staging, "runtime-profile.json").delete()
                 }
-                AppResult.Failure(lastFailure ?: AppError("ONLINE_NO_SOURCE", "no usable source",
-                    userMessage = UiText.Res(R.string.online_err_no_source)))
+                if (!assembled) {
+                    return@withContext AppResult.Failure(lastFailure ?: AppError("ONLINE_NO_SOURCE", "no usable source",
+                        userMessage = UiText.Res(R.string.online_err_no_source)))
+                }
+                // 组装成功后**只上位一次**：换层是本地磁盘操作，失败与镜像无关，既不能
+                // 换个源重试，也不能套用"索引获取失败"的文案（用户侧曾因此完全误判）。
+                setStage(_debianState, R.string.online_stage_install)
+                val installed = runCatching { sandboxManager.installAssembledRuntime(staging) }.getOrElse { t ->
+                    Log.e(tag, "installAssembledRuntime threw", t)
+                    AppResult.Failure(AppError("ONLINE_INSTALL", "install failed: ${t.message}",
+                        userMessage = UiText.Res(R.string.online_err_install, listOf(t.javaClass.simpleName))))
+                }
+                when (installed) {
+                    is AppResult.Failure -> {
+                        appendLog(_debianState, "· install failed: ${installed.error.code} ${installed.error.message}")
+                        return@withContext installed
+                    }
+                    is AppResult.Success -> Unit
+                }
+                // DSH 不随 APK 分发：运行环境导入只铺 base/node/android-side，不在此处
+                // 装配 DSH 层；DSH 由新手引导或首页兜底卡独立安装。
+                // 与 SandboxService 同一入口：先铺 /opt/pilot，再起沙箱；否则随后
+                // startDsh() 起来时 mobile-pilot 会因挂载点缺失跳过流路由。
+                startSandboxWithRelay(appContext, sandboxManager) {
+                    recheckDeveloperAccess(appContext, sandboxManager, config.runtimeDir)
+                }
+                if (nodeLayerInPlace() && sandboxManager.sandboxState.value == SandboxState.RUNNING) {
+                    val dsh = sandboxManager.startDsh()
+                    if (dsh is AppResult.Failure) {
+                        appendLog(_debianState, "· dsh start failed: ${dsh.error.message}")
+                    }
+                }
+                AppResult.Success(Unit)
             } finally {
                 staging.deleteRecursively()
             }
@@ -599,25 +641,9 @@ class OnlineRuntimeImportManager(
         writeSentinel(File(staging, "android-side"), "android-side", asideSha)
         appendLog(_debianState, "· sealed: base=${baseSha.take(12)} (node layer not included)")
 
-        // S10 上位 + DSH 基线 + 启动沙箱（node 在位才顺带启动 DSH）。
-        setStage(_debianState, R.string.online_stage_install)
-        when (val r = sandboxManager.installAssembledRuntime(staging)) {
-            is AppResult.Failure -> return r
-            is AppResult.Success -> Unit
-        }
-        // DSH 不随 APK 分发：运行环境导入只铺 base/node/android-side，不在此处
-        // 装配 DSH 层；DSH 由新手引导或首页兜底卡独立安装。
-        // 与 SandboxService 同一入口：先铺 /opt/pilot，再起沙箱；否则随后
-        // startDsh() 起来时 mobile-pilot 会因挂载点缺失跳过流路由。
-        startSandboxWithRelay(appContext, sandboxManager) {
-            recheckDeveloperAccess(appContext, sandboxManager, config.runtimeDir)
-        }
-        if (nodeLayerInPlace() && sandboxManager.sandboxState.value == SandboxState.RUNNING) {
-            val dsh = sandboxManager.startDsh()
-            if (dsh is AppResult.Failure) {
-                appendLog(_debianState, "· dsh start failed: ${dsh.error.message}")
-            }
-        }
+        // 组装（S2-S9）到此为止。上位（S10）、DSH 基线与启动沙箱由 runDebianImport
+        // 在"源循环结束后"统一执行一次：换层失败不能触发换源重试，也不能被当成
+        // 镜像/索引问题上报。
         return AppResult.Success(Unit)
     }
 
@@ -735,7 +761,10 @@ class OnlineRuntimeImportManager(
                 }
                 setStage(_nodeState, R.string.online_stage_install)
                 when (val r = sandboxManager.installNodeLayer(File(staging, "node"))) {
-                    is AppResult.Failure -> return@withContext r
+                    is AppResult.Failure -> {
+                        appendLog(_nodeState, "· install failed: ${r.error.code} ${r.error.message}")
+                        return@withContext r
+                    }
                     is AppResult.Success -> Unit
                 }
                 // DSH 不随 APK 分发；node 层导入后由新手引导/首页兜底卡独立安装，
