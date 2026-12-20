@@ -1,7 +1,9 @@
 package com.dshbox.app.sandbox
 
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -242,4 +244,19 @@ class HttpHealthCheckerTest {
         assertFalse(classifyWebUiProbe(httpCode = 403, tokenAvailable = true))
         assertFalse(classifyWebUiProbe(httpCode = null, tokenAvailable = true))
     }
+
+
+    @Test
+    fun `探活 Cookie 只保留 name=value，跳过属性与删除型 Cookie`() {
+        val header = "dsh_auth_abc=xyz123; Max-Age=2592000; Path=/; Expires=Wed, 21 Jan 2027 00:00:00 GMT; HttpOnly; SameSite=Strict"
+        assertEquals("dsh_auth_abc=xyz123", extractProbeCookie(listOf(header)))
+        val expired = "old_auth=; Max-Age=0; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT"
+        val valid = "new_auth=tokenValue; Path=/; HttpOnly"
+        assertEquals("new_auth=tokenValue", extractProbeCookie(listOf(expired, valid)))
+        assertNull(extractProbeCookie(listOf(expired)))
+        assertNull(extractProbeCookie(null))
+        assertNull(extractProbeCookie(emptyList()))
+        assertNull(extractProbeCookie(listOf("", "garbage", "=value", "name=")))
+    }
+
 }
