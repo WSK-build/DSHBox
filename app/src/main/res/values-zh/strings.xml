@@ -395,10 +395,8 @@
     <string name="home_metrics_storage">存储</string>
     <string name="home_update_highlights_title">版本更新要点（v%1$s）</string>
     <string name="home_update_highlights_added">新增：\n1. 新增整个工作区（root/projects）一键导出与导入功能：导出到共享区 projects-backup，导入支持覆盖与增量两种方式。</string>
-    <string name="home_update_highlights_fixed">修复：\n1. 修复 Debian 运行环境层导入失败的问题。</string>
+    <string name="home_update_highlights_fixed">修复：\n1. 修复 DSH 升级 0.3.0-rc.x 后凭证账本持续膨胀、崩溃、反复重启的问题。</string>
     <string name="home_update_highlights_improved">优化：\n1. 换层失败时不再误报为「软件包索引获取失败」，并新增运行环境安装日志，可在「诊断与日志」查看与导出。</string>
-    <string name="home_update_highlights_support">开发者业余维护，如果觉得有帮助可以点个 Star 支持。</string>
-    <string name="home_update_highlights_star">去 GitHub 点 Star</string>
     <string name="home_update_highlights_feedback">问题反馈/建议</string>
     <string name="home_update_highlights_close">关闭</string>
     <string name="settings_update_highlights">APP 版本更新要点卡</string>

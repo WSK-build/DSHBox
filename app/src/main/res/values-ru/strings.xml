@@ -428,10 +428,8 @@
     <string name="home_metrics_storage">Хранилище</string>
     <string name="home_update_highlights_title">Главное в обновлении (v%1$s)</string>
     <string name="home_update_highlights_added">Добавлено:\n1. Экспорт и импорт всего рабочего пространства (root/projects) одним нажатием: экспорт в общую область projects-backup, импорт с перезаписью или объединением.</string>
-    <string name="home_update_highlights_fixed">Исправлено:\n1. Исправлен сбой импорта слоя среды выполнения Debian.</string>
+    <string name="home_update_highlights_fixed">Исправлено:\n1. Исправлен непрерывный рост журнала учётных данных после обновления DSH до 0.3.0-rc.x, приводивший к сбоям и повторным перезапускам.</string>
     <string name="home_update_highlights_improved">Улучшено:\n1. Сбой смены слоёв больше не выдаётся за ошибку получения индекса пакетов; журнал установки среды теперь доступен для просмотра и экспорта в разделе «Диагностика и журналы».</string>
-    <string name="home_update_highlights_support">Проект поддерживается в свободное время. Если он вам полезен, поставьте звезду.</string>
-    <string name="home_update_highlights_star">Звезда на GitHub</string>
     <string name="home_update_highlights_feedback">Отправить отзыв</string>
     <string name="home_update_highlights_close">Закрыть</string>
     <string name="settings_update_highlights">Карточка главного в обновлении</string>

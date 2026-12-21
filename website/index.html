@@ -32,7 +32,7 @@
        GitHub Pages 给静态资源设了 Cache-Control: max-age=600（10 分钟强缓存），
        查询串变化才会产生新 URL、强制浏览器重新取。否则用户可能拿到
        「新 HTML + 旧 JS/CSS」的组合。 -->
-  <link rel="stylesheet" href="./assets/css/style.css?v=1.6.1">
+  <link rel="stylesheet" href="./assets/css/style.css?v=1.6.2">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -54,7 +54,7 @@
         "applicationCategory": "MobileApplication",
         "applicationSubCategory": "Local and remote AI / LLM assistant",
         "operatingSystem": "Android (ARM64, Android 10+)",
-        "softwareVersion": "1.6.1",
+        "softwareVersion": "1.6.2",
         "inLanguage": ["en", "zh-CN"],
         "description": "Run DeepSeek Harness locally on Android and connect to DSH remotely over LAN or the web, with an AI browser assistant, phone tools, shared folders and a terminal. Guided Debian and Node.js setup, no root or Termux required. 中文：在安卓手机与平板上本地运行 DSH，也可通过扫码或配对链接远程连接 DSH；集成 AI 浏览器助手、手机助手、系统文件共享区与终端，无需 Root 或单独安装 Termux。",
         "featureList": [
@@ -193,20 +193,12 @@
               <h2 class="whats-new-title" id="whats-new-hero-title">
                 <span class="lang-en">What's new</span><span class="lang-zh">最新版本变化</span>
               </h2>
-              <span class="whats-new-badge" data-release-tag>v1.6.1</span>
+              <span class="whats-new-badge" data-release-tag>v1.6.2</span>
             </div>
             <ul class="whats-new-list" data-release-list>
               <li>
-                <span class="lang-en"><strong>One-tap workspace export &amp; import</strong> — export the whole workspace (root/projects) to projects-backup in the shared area, and import it back by overwrite or merge.</span>
-                <span class="lang-zh"><strong>整个工作区一键导出与导入</strong> — 把工作区（root/projects）整体导出到共享区 projects-backup，导入支持覆盖与增量两种方式。</span>
-              </li>
-              <li>
-                <span class="lang-en"><strong>Debian layer import fixed</strong> — importing the Debian runtime layer no longer fails on devices with leftover layer residue.</span>
-                <span class="lang-zh"><strong>修复 Debian 层导入</strong> — 存在残留层时导入 Debian 运行环境不再失败。</span>
-              </li>
-              <li>
-                <span class="lang-en"><strong>Clearer runtime failures</strong> — a layer swap failure is no longer reported as a package index failure, and the runtime install log can be viewed and exported from Diagnostics.</span>
-                <span class="lang-zh"><strong>运行环境失败提示更准确</strong> — 换层失败不再误报为软件包索引获取失败，并可在「诊断与日志」查看与导出运行环境安装日志。</span>
+                <span class="lang-en"><strong>DSH 0.3.0 upgrade crash fix</strong> — starting with DSH 0.3.0, every token exchange is persisted as a device credential and rewrites the credentials ledger; the health probe now exchanges the launch token for a browser cookie once and reuses it, ending the continuous writes that caused crashes and restart loops after upgrading DSH.</span>
+                <span class="lang-zh"><strong>修复 DSH 升级 0.3.0-rc.x 后崩溃</strong> — DSH 0.3.0 起会把每次 token 兑换持久化为一条设备凭证并重写整份 .credentials.yaml；健康探活改为先用 launchToken 兑换一次浏览器 Cookie，之后复用该 Cookie 探测，不再持续写入凭证账本，修复 DSH 升级后的崩溃与反复重启问题。</span>
               </li>
             </ul>
             <a class="whats-new-more" data-release-link
@@ -241,7 +233,7 @@
     <section class="stats" aria-label="Current release facts">
       <div class="container">
         <dl class="stats-strip reveal">
-          <div class="stat" style="--i:0"><dt><span class="lang-en">Version</span><span class="lang-zh">版本</span></dt><dd data-fact="version">v1.6.1</dd></div>
+          <div class="stat" style="--i:0"><dt><span class="lang-en">Version</span><span class="lang-zh">版本</span></dt><dd data-fact="version">v1.6.2</dd></div>
           <div class="stat" style="--i:1">
             <dt><span class="lang-en">APK size</span><span class="lang-zh">APK 大小</span></dt>
             <dd class="stat-apk-sizes">
@@ -251,7 +243,7 @@
           </div>
           <div class="stat" style="--i:2"><dt><span class="lang-en">Runtime setup</span><span class="lang-zh">环境准备</span></dt><dd><span class="lang-en">Guided setup</span><span class="lang-zh">分步安装</span></dd></div>
           <div class="stat" style="--i:3"><dt><span class="lang-en">Android</span><span class="lang-zh">系统要求</span></dt><dd>10+ (ARM64)</dd></div>
-          <div class="stat" style="--i:4"><dt><span class="lang-en">JVM tests</span><span class="lang-zh">JVM 测试项</span></dt><dd data-fact="testCount">4685</dd></div>
+          <div class="stat" style="--i:4"><dt><span class="lang-en">JVM tests</span><span class="lang-zh">JVM 测试项</span></dt><dd data-fact="testCount">4694</dd></div>
           <div class="stat" style="--i:5"><dt><span class="lang-en">DSH version</span><span class="lang-zh">DSH 版本</span></dt><dd data-fact="dshVersion">Latest RC</dd></div>
         </dl>
       </div>
@@ -610,29 +602,13 @@
                 <span class="lang-en">What's new in this version</span>
                 <span class="lang-zh">本次版本更新内容</span>
               </h2>
-              <span class="whats-new-badge" data-release-tag>v1.6.1</span>
-              <span class="whats-new-date" data-release-date>2026-12-08</span>
+              <span class="whats-new-badge" data-release-tag>v1.6.2</span>
+              <span class="whats-new-date" data-release-date>2026-12-22</span>
             </div>
             <ul class="whats-new-list" data-release-list>
               <li>
-                <span class="lang-en"><strong>One-tap workspace export &amp; import</strong> — export the whole workspace (root/projects) to projects-backup in the shared area, and import it back by overwrite or merge.</span>
-                <span class="lang-zh"><strong>整个工作区一键导出与导入</strong> — 把工作区（root/projects）整体导出到共享区 projects-backup，导入支持覆盖与增量两种方式。</span>
-              </li>
-              <li>
-                <span class="lang-en"><strong>Debian layer import fixed</strong> — importing the Debian runtime layer no longer fails when leftover layer residue exists, and an interrupted swap restores the previous layer instead of leaving a half-replaced runtime.</span>
-                <span class="lang-zh"><strong>修复 Debian 层导入</strong> — 存在残留层时导入 Debian 运行环境不再失败；换层中断会回滚上一份层，不会留下半替换的运行环境。</span>
-              </li>
-              <li>
-                <span class="lang-en"><strong>Clearer runtime failures</strong> — a layer swap failure is no longer reported as a package index failure, and the runtime install log can be viewed and exported from Diagnostics.</span>
-                <span class="lang-zh"><strong>运行环境失败提示更准确</strong> — 换层失败不再误报为软件包索引获取失败，并可在「诊断与日志」查看与导出运行环境安装日志。</span>
-              </li>
-              <li>
-                <span class="lang-en"><strong>Workspace import keeps credentials working</strong> — imported workspaces keep the file permissions DSH requires, so DSH instances start normally after a restore.</span>
-                <span class="lang-zh"><strong>工作区导入后实例可正常启动</strong> — 导入后的工作区保留 DSH 要求的文件权限，实例恢复后可正常启动。</span>
-              </li>
-              <li>
-                <span class="lang-en"><strong>Home status refresh</strong> — the home screen re-checks the runtime, node and DSH state when you return to it, so a failed import no longer leaves a stale status.</span>
-                <span class="lang-zh"><strong>首页状态刷新</strong> — 回到首页时重新检查运行环境、node 与 DSH 状态，导入失败后不再残留过期显示。</span>
+                <span class="lang-en"><strong>DSH 0.3.0 upgrade crash fix</strong> — starting with DSH 0.3.0, every token exchange is persisted as a device credential and rewrites the credentials ledger; the health probe now exchanges the launch token for a browser cookie once and reuses it, ending the continuous writes that caused crashes and restart loops after upgrading DSH.</span>
+                <span class="lang-zh"><strong>修复 DSH 升级 0.3.0-rc.x 后崩溃</strong> — DSH 0.3.0 起会把每次 token 兑换持久化为一条设备凭证并重写整份 .credentials.yaml；健康探活改为先用 launchToken 兑换一次浏览器 Cookie，之后复用该 Cookie 探测，不再持续写入凭证账本，修复 DSH 升级后的崩溃与反复重启问题。</span>
               </li>
             </ul>
             <a class="whats-new-more" data-release-link
@@ -850,6 +826,6 @@
     </div>
   </footer>
 
-  <script src="./assets/js/main.js?v=1.6.1" defer></script>
+  <script src="./assets/js/main.js?v=1.6.2" defer></script>
 </body>
 </html>

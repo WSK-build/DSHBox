@@ -142,6 +142,13 @@ class DefaultSandboxManager(
     private val healthProbeTokenProvider: () -> String? = { _dshLaunchToken.value }
 
     /**
+     * 探活 Cookie 缓存：按 host:port 保存 token 兑换出的浏览器 Cookie，供每个重建的
+     * 检查器共享。DSH 0.3.0 起每次 token 兑换都会写入设备凭证账本，同端口重启后
+     * 旧 Cookie 仍然有效，复用可免去重复兑换。
+     */
+    private val healthProbeCookieStore = DshProbeCookieStore()
+
+    /**
      * 按 [port] 重建健康检查器：始终注入 [healthProbeTokenProvider]（占用者识别
      * 规则），不以「端口恰好未变」为由复用旧实例——在首个空闲端口场景下，检查器
      * 同样必须区分「本应用的 DSH」与「端口上的其他服务」。每轮启动最多重建一两次，
@@ -152,6 +159,7 @@ class DefaultSandboxManager(
         HttpHealthChecker(
             Constants.DSH_DEFAULT_HOST, port,
             tokenProvider = healthProbeTokenProvider,
+            probeCookieStore = healthProbeCookieStore,
         )
 
     /** 端口探测区间上界日志用（3080..3099）。 */

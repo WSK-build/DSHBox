@@ -35,11 +35,9 @@
 
 ## What's new
 
-Current version: **v1.6.1** (2026-12-08) — **Debian layer import fix · Whole-workspace import and export.**
+Current version: **v1.6.2** (2026-12-22) — **DSH 0.3.0 compatibility fix · Health-probe credential write fix.**
 
-1. **One-tap import and export of the whole workspace (`/root/projects`)**: export to the shared-area `projects-backup`, and import back with either overwrite or incremental mode;
-2. **Fixed Debian runtime layer import failures**: fixes failed Debian runtime imports after an upgrade;
-3. **Clearer runtime failure reporting**: a layer swap failure is no longer misreported as a package index failure, and the runtime install log is now available for viewing and export in Diagnostics.
+1. **Fixed crashes after upgrading DSH to 0.3.0-rc.x**: Starting with DSH 0.3.0, every token exchange is persisted as a device credential and rewrites the entire `.credentials.yaml`; the previous health probe sent a token every 2 seconds, so the credential ledger kept growing, DSH became slow and was eventually judged unresponsive and restarted repeatedly. The health probe now exchanges the launch token for a browser cookie once and reuses that cookie, so it no longer keeps writing to the credential ledger; when the cookie becomes invalid it automatically exchanges again while preserving port-occupant detection.
 
 See **[CHANGES.md](CHANGES.md)** for the complete changes in each version.
 
