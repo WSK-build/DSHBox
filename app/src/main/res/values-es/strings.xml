@@ -417,10 +417,8 @@
     <string name="home_metrics_storage">Almacenamiento</string>
     <string name="home_update_highlights_title">Novedades de la versión (v%1$s)</string>
     <string name="home_update_highlights_added">Añadido:\n1. Exportación e importación de todo el espacio de trabajo (root/projects) con un toque: exportar al área compartida projects-backup e importar en modo sobrescribir o fusionar.</string>
-    <string name="home_update_highlights_fixed">Corregido:\n1. Corrección del fallo al importar la capa de entorno de ejecución de Debian.</string>
+    <string name="home_update_highlights_fixed">Corregido:\n1. Corregido el crecimiento continuo del registro de credenciales tras actualizar DSH a 0.3.0-rc.x, que provocaba cierres y reinicios repetidos.</string>
     <string name="home_update_highlights_improved">Mejorado:\n1. Un fallo al cambiar de capa ya no se notifica como fallo del índice de paquetes, y el registro de instalación del entorno puede verse y exportarse desde Diagnóstico.</string>
-    <string name="home_update_highlights_support">Este proyecto se mantiene en tiempo libre. Si te resulta útil, considera darle una estrella.</string>
-    <string name="home_update_highlights_star">Estrella en GitHub</string>
     <string name="home_update_highlights_feedback">Enviar comentarios</string>
     <string name="home_update_highlights_close">Cerrar</string>
     <string name="settings_update_highlights">Tarjeta de novedades de la versión</string>

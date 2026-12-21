@@ -417,10 +417,8 @@
     <string name="home_metrics_storage">Stockage</string>
     <string name="home_update_highlights_title">Points clés de la mise à jour (v%1$s)</string>
     <string name="home_update_highlights_added">Ajout :\n1. Export et import de tout l\'espace de travail (root/projects) en un geste : export vers la zone partagée projects-backup, import par écrasement ou fusion.</string>
-    <string name="home_update_highlights_fixed">Correction :\n1. Correction de l\'échec d\'import de la couche d\'environnement d\'exécution Debian.</string>
+    <string name="home_update_highlights_fixed">Correction :\n1. Correction de l\'expansion continue du registre des identifiants après la mise à jour de DSH vers 0.3.0-rc.x, qui provoquait des plantages et des redémarrages répétés.</string>
     <string name="home_update_highlights_improved">Optimisation :\n1. Un échec de changement de couche n\'est plus signalé comme un échec de l\'index des paquets, et le journal d\'installation de l\'environnement est consultable et exportable depuis Diagnostic.</string>
-    <string name="home_update_highlights_support">Ce projet est maintenu sur temps libre. S\'il vous est utile, pensez à lui donner une étoile.</string>
-    <string name="home_update_highlights_star">Étoile sur GitHub</string>
     <string name="home_update_highlights_feedback">Envoyer un commentaire</string>
     <string name="home_update_highlights_close">Fermer</string>
     <string name="settings_update_highlights">Carte des points clés de mise à jour</string>

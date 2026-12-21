@@ -450,10 +450,8 @@
     <string name="home_metrics_storage">التخزين</string>
     <string name="home_update_highlights_title">أبرز ملامح التحديث (v%1$s)</string>
     <string name="home_update_highlights_added">إضافة:\n1. تصدير واستيراد مساحة العمل بأكملها (root/projects) بنقرة واحدة: التصدير إلى المنطقة المشتركة projects-backup، والاستيراد بوضعي الاستبدال أو الدمج.</string>
-    <string name="home_update_highlights_fixed">إصلاح:\n1. إصلاح فشل استيراد طبقة بيئة تشغيل Debian.</string>
+    <string name="home_update_highlights_fixed">إصلاح:\n1. إصلاح استمرار تضخم سجل بيانات الاعتماد بعد ترقية DSH إلى 0.3.0-rc.x، مما أدى إلى الأعطال وإعادة التشغيل المتكررة.</string>
     <string name="home_update_highlights_improved">تحسين:\n1. لم يعد فشل تبديل الطبقات يُبلَّغ عنه كفشل في جلب فهرس الحزم، وأصبح سجل تثبيت بيئة التشغيل متاحًا للعرض والتصدير من «التشخيص والسجلات».</string>
-    <string name="home_update_highlights_support">يُعنى بهذا المشروع مطوّر في وقت فراغه. إذا كان مفيداً لك، ففكر في منحه نجمة.</string>
-    <string name="home_update_highlights_star">نجمة على GitHub</string>
     <string name="home_update_highlights_feedback">إرسال ملاحظات</string>
     <string name="home_update_highlights_close">إغلاق</string>
     <string name="settings_update_highlights">بطاقة أبرز ملامح التحديث</string>

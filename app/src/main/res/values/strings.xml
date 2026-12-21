@@ -406,10 +406,8 @@
     <string name="home_metrics_storage">Storage</string>
     <string name="home_update_highlights_title">Update highlights (v%1$s)</string>
     <string name="home_update_highlights_added">Added:\n1. One-tap export and import of the entire workspace (root/projects): export to the shared area projects-backup, and import by overwrite or merge.</string>
-    <string name="home_update_highlights_fixed">Fixed:\n1. Fixed failures when importing the Debian runtime layer.</string>
+    <string name="home_update_highlights_fixed">Fixed:\n1. Fixed the credential ledger continuously growing after upgrading DSH to 0.3.0-rc.x, causing crashes and repeated restarts.</string>
     <string name="home_update_highlights_improved">Improved:\n1. A layer swap failure is no longer reported as a package index failure, and the runtime install log can now be viewed and exported from Diagnostics.</string>
-    <string name="home_update_highlights_support">This project is maintained in spare time. If it helps you, consider giving it a Star.</string>
-    <string name="home_update_highlights_star">Star on GitHub</string>
     <string name="home_update_highlights_feedback">Send feedback</string>
     <string name="home_update_highlights_close">Close</string>
     <string name="settings_update_highlights">Update highlights card</string>
