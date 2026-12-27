@@ -1408,7 +1408,7 @@ test('page list is read-only while mutations require current AI ownership genera
   const pageData = {
     pages: [{ pageId, title: 'Example', url: 'https://example.test/', active: true }],
     activePageId: pageId,
-    limit: 4
+    limit: 32
   }
   f.responses.push(response({ method: 'page' }, pageData))
   await f.tools[16].execute({ action: 'list', sessionGeneration: 4 })

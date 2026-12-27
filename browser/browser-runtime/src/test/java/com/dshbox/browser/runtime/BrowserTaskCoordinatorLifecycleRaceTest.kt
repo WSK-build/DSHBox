@@ -149,7 +149,8 @@ class BrowserTaskCoordinatorLifecycleRaceTest {
         val response = JSONObject(terminal.single())
         assertEquals("UNKNOWN", response.getString("code"))
         assertTrue(response.isNull("executed"))
-        assertEquals("UNCONFIRMED", response.getJSONObject("data").getString("journalOutcome"))
+        // The uncertain outcome carries no payload, so the protocol data stays empty.
+        assertEquals(0, response.getJSONObject("data").length())
         assertEquals(BrowserEffectPhase.INTENT, store.effect("effect_close_unknown")!!.phase)
     }
 

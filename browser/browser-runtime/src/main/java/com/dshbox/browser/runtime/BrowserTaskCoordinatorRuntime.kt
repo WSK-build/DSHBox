@@ -210,6 +210,16 @@ internal class BrowserTaskJournalStore(private val journal: BrowserTaskJournal) 
 
     override fun reserveEffect(entry: BrowserEffectJournalEntry) = journal.reserveEffect(entry)
 
+    override fun reserveCloseEffect(entry: BrowserEffectJournalEntry) = journal.reserveCloseEffect(entry)
+
+    override fun finishCloseEffect(
+        requestId: String,
+        payloadHmacSha256: String,
+        terminalCode: String?,
+        executed: Boolean?,
+        nowElapsedMillis: Long,
+    ) = journal.finishCloseEffect(requestId, payloadHmacSha256, terminalCode, executed, nowElapsedMillis)
+
     override fun finishEffect(
         requestId: String,
         payloadHmacSha256: String,
@@ -303,9 +313,7 @@ internal class AndroidBrowserTaskCoordinatorRuntime(context: Context) : BrowserT
                 hmac::digest
             },
             readBootId = {
-                requireNotNull(browserSystemBootId(appContext)) {
-                    "Browser system boot identity unavailable"
-                }
+                resolveBrowserBootId(appContext)
             },
         )
     }
@@ -334,9 +342,7 @@ internal class AndroidBrowserTaskCoordinatorRuntime(context: Context) : BrowserT
 
     override fun currentTimeMillis(): Long = System.currentTimeMillis()
 
-    override fun currentBootId(): String = requireNotNull(browserSystemBootId(appContext)) {
-        "Browser system boot identity unavailable"
-    }
+    override fun currentBootId(): String = resolveBrowserBootId(appContext)
 
     override fun closeResources(resources: BrowserTaskCoordinatorResources) {
         resources.store.close()

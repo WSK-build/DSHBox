@@ -142,7 +142,7 @@
     <string name="browser_pages_title">الصفحات</string>
     <string name="browser_pages_untitled">صفحة بلا عنوان</string>
     <string name="browser_pages_close">إغلاق الصفحة</string>
-    <string name="browser_pages_limit">يمكنك إبقاء 4 صفحات مفتوحة كحد أقصى.</string>
+    <string name="browser_pages_limit">يمكنك إبقاء 32 صفحات مفتوحة كحد أقصى.</string>
     <string name="browser_pages_last">يجب إبقاء صفحة واحدة على الأقل.</string>
     <string name="browser_pages_busy">انتظر حتى ينتهي إجراء Browser الحالي.</string>
     <string name="browser_menu_downloads">التنزيلات</string>
@@ -292,6 +292,7 @@
     <string name="browser_rendering_device">عرض الجهاز</string>
     <string name="browser_rendering_wide">تخطيط واسع</string>
     <string name="browser_rendering_overview">ملاءمة الصفحة كاملة</string>
+    <string name="browser_rendering_ai_desktop_default">استخدام سطح المكتب والتخطيط العريض افتراضيًا لجلسات الذكاء الاصطناعي الجديدة</string>
     <string name="browser_rendering_text_scale">حجم النص: %1$d%%</string>
     <string name="browser_rendering_note">تسري الإعدادات على الصفحات الحالية والجديدة. أعد التحميل لتطبيقها بالكامل؛ قد تفقد محتوى النماذج غير المرسلة. تحسن الأوضاع التوافق ولا تتجاوز قيود الموقع.</string>
     <string name="browser_rendering_save_uncertain">تعذر حفظ الإعدادات بشكل دائم وقد تفقد بعد إعادة التشغيل.</string>

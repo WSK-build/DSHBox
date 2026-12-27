@@ -35,11 +35,7 @@
 
 ## What's new
 
-Current version: **v1.6.2** (2026-12-22) — **DSH 0.3.0 compatibility fix · Health-probe credential write fix.**
-
-1. **Fixed crashes after upgrading DSH to 0.3.0-rc.x**: Starting with DSH 0.3.0, every token exchange is persisted as a device credential and rewrites the entire `.credentials.yaml`; the previous health probe sent a token every 2 seconds, so the credential ledger kept growing, DSH became slow and was eventually judged unresponsive and restarted repeatedly. The health probe now exchanges the launch token for a browser cookie once and reuses that cookie, so it no longer keeps writing to the credential ledger; when the cookie becomes invalid it automatically exchanges again while preserving port-occupant detection.
-
-See **[CHANGES.md](CHANGES.md)** for the complete changes in each version.
+See **[CHANGES.md](CHANGES.md)**.
 
 ---
 

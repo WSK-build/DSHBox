@@ -1,6 +1,7 @@
 package com.dshbox.browser.runtime
 
 import android.content.Context
+import android.content.SharedPreferences
 
 internal object BrowserRuntimeSettings {
     const val PREFERENCES_NAME = "browser_runtime_settings"
@@ -18,7 +19,7 @@ internal object BrowserRuntimeSettings {
     const val DEFAULT_IDLE_MINUTES = 5
     const val DEFAULT_SEARCH_ENGINE = "bing"
     const val DEFAULT_AI_ENABLED = true
-    const val DEFAULT_ADVANCED_ENABLED = false
+    const val DEFAULT_ADVANCED_ENABLED = true
     const val DEFAULT_NETWORK_MUTATION_ENABLED = false
     const val SEARCH_BING = "bing"
     const val SEARCH_GOOGLE = "google"
@@ -35,3 +36,7 @@ internal object BrowserRuntimeSettings {
     fun preferences(context: Context) =
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 }
+
+/** Whether the browser's advanced debugging capability is enabled for this preference store. */
+internal fun SharedPreferences.isAdvancedDebugEnabled(): Boolean =
+    getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, BrowserRuntimeSettings.DEFAULT_ADVANCED_ENABLED)

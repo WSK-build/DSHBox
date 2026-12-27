@@ -304,6 +304,7 @@ internal object BrowserRequestValidator {
     private fun validDebugArgs(args: JSONObject): Boolean {
         val action = args.opt("action") as? String ?: return false
         return when (action) {
+            "rendering" -> validRenderingArgs(args)
             "status" -> args.only("action")
             "console" -> args.only("action", "limit") &&
                 (!args.has("limit") || integer(args.opt("limit"))?.let { it in 1L..50L } == true)
@@ -323,6 +324,29 @@ internal object BrowserRequestValidator {
                     })
             }
             "interact" -> validInteraction(args)
+            else -> false
+        }
+    }
+
+    /**
+     * Rendering requests use the same strict shape as the runtime protocol: a read carries only
+     * the operation, a write carries exactly one policy key with its value and the expected
+     * revision of the settings snapshot it was read from.
+     */
+    private fun validRenderingArgs(args: JSONObject): Boolean {
+        return when (args.opt("operation") as? String) {
+            "get" -> args.only("action", "operation")
+            "set" -> {
+                if (!args.only("action", "operation", "key", "value", "expectedRevision")) return false
+                if (integer(args.opt("expectedRevision")) == null) return false
+                when (args.opt("key") as? String) {
+                    "userAgentMode" -> args.opt("value") in setOf("default", "mobile", "desktop")
+                    "layoutWidthMode" -> args.opt("value") in setOf("device", "wide")
+                    "overviewMode" -> args.opt("value") is Boolean
+                    "textScalePercent" -> integer(args.opt("value"))?.let { it in 50L..200L } == true
+                    else -> false
+                }
+            }
             else -> false
         }
     }

@@ -45,6 +45,25 @@ class BrowserPageTransactionsTest {
         assertEquals(fixture.bId, fixture.manager.activePageId)
     }
 
+    @Test fun activateRefusesAnEvictedTabWithoutTouchingTheManager() {
+        val fixture = Fixture()
+        fixture.manager.evict(fixture.aId)
+        val prepares = AtomicInteger()
+        assertFalse(BrowserPageTransactions.activate(fixture.manager, fixture.aId) { prepares.incrementAndGet(); true })
+        assertEquals(fixture.bId, fixture.manager.activePageId)
+        assertEquals(0, prepares.get())
+    }
+
+    @Test fun activateRefusesATabWithoutALiveSurface() {
+        val fixture = Fixture()
+        fixture.manager.switchTo(fixture.aId)
+        fixture.manager.evict(fixture.bId)
+        val prepares = AtomicInteger()
+        assertFalse(BrowserPageTransactions.activate(fixture.manager, fixture.bId) { prepares.incrementAndGet(); true })
+        assertEquals(fixture.aId, fixture.manager.activePageId)
+        assertEquals(0, prepares.get())
+    }
+
     @Test fun closeActiveAbortsWithoutLosingPage() {
         val fixture = Fixture()
         assertNull(BrowserPageTransactions.close(fixture.manager, fixture.bId) { false })
@@ -84,5 +103,28 @@ class BrowserPageTransactionsTest {
         val fixture = Fixture()
         assertFalse(BrowserPageTransactions.activate(fixture.manager, "does-not-exist") { error("no prepare") })
         assertEquals(fixture.bId, fixture.manager.activePageId)
+    }
+
+    @Test fun closingAnEvictedTabNeedsNoReparent() {
+        val fixture = Fixture()
+        fixture.manager.evict(fixture.aId)
+        val closed = BrowserPageTransactions.close(fixture.manager, fixture.aId) { error("must not reparent") }
+        assertNotNull(closed)
+        assertFalse(closed!!.wasActive)
+        assertEquals(1, fixture.manager.size)
+    }
+
+    @Test fun closingTheActivePageRefusesAnEvictedSuccessor() {
+        val manager = BrowserPageManager<String>()
+        val live = requireNotNull(manager.add("live"))
+        val evicted = requireNotNull(manager.add("evicted"))
+        manager.switchTo(live.id)
+        manager.evict(evicted.id)
+
+        val closed = BrowserPageTransactions.close(manager, live.id) { error("must not reparent") }
+
+        assertNull(closed)
+        assertEquals(live.id, manager.activePageId)
+        assertEquals(2, manager.size)
     }
 }

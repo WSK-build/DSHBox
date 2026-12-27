@@ -209,6 +209,15 @@ class BrowserTaskCoordinatorRuntimeTest {
         ) = false
         override fun reserveEffect(entry: BrowserEffectJournalEntry) =
             BrowserEffectAdmission.TaskRejected("JOURNAL_UNAVAILABLE")
+        override fun reserveCloseEffect(entry: BrowserEffectJournalEntry) =
+            BrowserEffectAdmission.TaskRejected("JOURNAL_UNAVAILABLE")
+        override fun finishCloseEffect(
+            requestId: String,
+            payloadHmacSha256: String,
+            terminalCode: String?,
+            executed: Boolean?,
+            nowElapsedMillis: Long,
+        ) = false
         override fun finishEffect(
             requestId: String,
             payloadHmacSha256: String,

@@ -707,11 +707,56 @@ test('file responses enforce item schema, matching ids, and the fixed download a
 test('page responses reject stale active ids, query-bearing URLs, and oversized page lists', () => {
   const pageId = 'pg-0123456789abcdefabcd'
   const base = { version: 1, requestId: 'p1', code: 'OK', executed: false, sessionGeneration: 4, controlGeneration: 9, state: 'RUNNING', owner: 'ai' }
-  const data = { pages: [{ pageId, title: 'Example', url: 'https://example.test/', active: true }], activePageId: pageId, limit: 4 }
+  const data = { pages: [{ pageId, title: 'Example', url: 'https://example.test/', active: true }], activePageId: pageId, limit: 32 }
   assert.equal(normalizeResponse('page', 'p1', { ...base, data }).code, 'OK')
   assert.equal(normalizeResponse('page', 'p1', { ...base, data: { ...data, activePageId: 'pg-aaaaaaaaaaaaaaaaaaaa' } }), null)
   assert.equal(normalizeResponse('page', 'p1', { ...base, data: { ...data, pages: [{ ...data.pages[0], url: 'https://example.test/?token=secret' }] } }), null)
   assert.equal(normalizeResponse('page', 'p1', { ...base, data: { ...data, pages: Array(5).fill(data.pages[0]) } }), null)
+});
+
+test('page responses accept a runtime ceiling of 32 with more than four pages', () => {
+  const base = { version: 1, requestId: 'p1', code: 'OK', executed: false, sessionGeneration: 4, controlGeneration: 9, state: 'RUNNING', owner: 'ai' }
+  const pages = Array.from({ length: 32 }, (_, index) => ({
+    pageId: `pg-${index.toString(16).padStart(20, '0')}`,
+    title: `Example ${index}`,
+    url: 'https://example.test/',
+    active: index === 0,
+  }))
+  const data = { pages, activePageId: pages[0].pageId, limit: 32 }
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data }).code, 'OK')
+});
+
+test('page responses reject more pages than the reported ceiling and out-of-range ceilings', () => {
+  const base = { version: 1, requestId: 'p1', code: 'OK', executed: false, sessionGeneration: 4, controlGeneration: 9, state: 'RUNNING', owner: 'ai' }
+  const pages = Array.from({ length: 6 }, (_, index) => ({
+    pageId: `pg-${index.toString(16).padStart(20, '0')}`,
+    title: `Example ${index}`,
+    url: 'https://example.test/',
+    active: index === 0,
+  }))
+  const activePageId = pages[0].pageId
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages, activePageId, limit: 5 } }), null)
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages, activePageId, limit: 0 } }), null)
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages, activePageId, limit: -1 } }), null)
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages, activePageId, limit: 1.5 } }), null)
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages, activePageId, limit: 65 } }), null)
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages, activePageId, limit: '32' } }), null)
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages: [], activePageId, limit: 32 } }), null)
+});
+
+test('page responses still require exactly one active page matching activePageId', () => {
+  const base = { version: 1, requestId: 'p1', code: 'OK', executed: false, sessionGeneration: 4, controlGeneration: 9, state: 'RUNNING', owner: 'ai' }
+  const pages = Array.from({ length: 5 }, (_, index) => ({
+    pageId: `pg-${index.toString(16).padStart(20, '0')}`,
+    title: `Example ${index}`,
+    url: 'https://example.test/',
+    active: index === 0,
+  }))
+  const activePageId = pages[0].pageId
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages, activePageId, limit: 32 } }).code, 'OK')
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages, activePageId: 'pg-aaaaaaaaaaaaaaaaaaaa', limit: 32 } }), null)
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages: pages.map((page, index) => ({ ...page, active: index < 2 })), activePageId, limit: 32 } }), null)
+  assert.equal(normalizeResponse('page', 'p1', { ...base, data: { pages: pages.map((page) => ({ ...page, active: false })), activePageId, limit: 32 } }), null)
 });
 
 test('advanced response artifacts are restricted to their action-specific Browser directories', () => {

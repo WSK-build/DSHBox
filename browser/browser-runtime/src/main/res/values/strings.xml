@@ -142,7 +142,7 @@
     <string name="browser_pages_title">Pages</string>
     <string name="browser_pages_untitled">Untitled page</string>
     <string name="browser_pages_close">Close page</string>
-    <string name="browser_pages_limit">You can keep up to 4 pages open.</string>
+    <string name="browser_pages_limit">You can keep up to 32 pages open.</string>
     <string name="browser_pages_last">At least one page must stay open.</string>
     <string name="browser_pages_busy">Wait for the current Browser action to finish.</string>
     <string name="browser_menu_downloads">Downloads</string>
@@ -292,6 +292,7 @@ Diagnostic code: %2$s</string>
     <string name="browser_rendering_device">Fit device width</string>
     <string name="browser_rendering_wide">Wide layout</string>
     <string name="browser_rendering_overview">Fit the whole page</string>
+    <string name="browser_rendering_ai_desktop_default">Use desktop + wide layout by default for new AI sessions</string>
     <string name="browser_rendering_text_scale">Text size: %1$d%%</string>
     <string name="browser_rendering_note">Changes apply to current and new pages. Reload to fully apply them; reloading may reset unsent form content. Device profiles improve site compatibility and do not bypass site restrictions.</string>
     <string name="browser_rendering_save_uncertain">Changes could not be saved permanently and may be lost after restarting.</string>

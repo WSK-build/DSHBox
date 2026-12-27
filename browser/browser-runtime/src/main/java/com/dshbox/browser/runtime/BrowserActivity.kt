@@ -145,7 +145,12 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
     private val pageFactory by lazy {
         BrowserPageFactory(
             context = uiContext,
-            renderingSettings = { BrowserRenderingPreferences.read(preferences) },
+            // An adopted session owns the rendering shape, so new pages follow its effective
+            // settings; a window without a session falls back to the user's own settings.
+            renderingSettings = {
+                adoptingGateway?.effectiveRenderingSettings()
+                    ?: BrowserRenderingPreferences.read(preferences)
+            },
             themePolicy = { BrowserWebThemePolicy(runtimePalette.dark, runtimePalette.paper) },
         )
     }
@@ -157,6 +162,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
 
     private var webView: WebView? = null
     private var pageManager: BrowserPageManager<WebView>? = null
+    private var pageController: BrowserPageSetController<WebView>? = null
     private var addressField: EditText? = null
     private var findField: EditText? = null
     private var findBar: LinearLayout? = null
@@ -168,6 +174,9 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
     private var titleView: TextView? = null
     private var aiIndicator: View? = null
     private var collapseButton: ImageButton? = null
+    private var pagesButton: FrameLayout? = null
+    private var pagesIcon: ImageView? = null
+    private var pagesCount: TextView? = null
     private var bookmarkButton: ImageButton? = null
     private var moreButton: ImageButton? = null
     private var selectionButton: ImageButton? = null
@@ -283,7 +292,8 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             clearStaleNavigationAttempt(snapshot)
             publishStatus(snapshot)
             if (snapshot.lifecycle == BrowserLifecycle.CLOSING) {
-                releaseSession(finishActivity = true)
+                // The session already knows why it closes; the reason must not become UNKNOWN.
+                releaseSession(finishActivity = true, reason = snapshot.closeReason)
             } else {
                 scheduleLifecycleMonitor()
                 scheduleIdleAlarm(snapshot)
@@ -319,6 +329,8 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Route hardware volume keys to media playback inside the browser WebView.
+        volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         val launchKind = BrowserApprovalLaunchPolicy.classify(
             approvalOnly = intent.getBooleanExtra(BrowserRuntimeSettings.EXTRA_UPLOAD_APPROVAL_ONLY, false),
             startAsAi = intent.getBooleanExtra(BrowserRuntimeSettings.EXTRA_START_AS_AI, false),
@@ -355,8 +367,9 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             }
         }
         // Every window (cold AI open or user-initiated) runs on one session-owned lifecycle and
-        // execution layer, so background tools continue after the window is closed.
-        val session = BrowserSessionGatewayRegistry.current() ?: createOwnSession() ?: run {
+        // execution layer, so background tools continue after the window is closed. A session that
+        // already ended is not adopted: the window starts a fresh one from the user's settings.
+        val session = createOwnSession() ?: run {
             closed = true
             finish()
             return
@@ -394,6 +407,9 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         returnComponent = readReturnComponent(intent)
         val aiControlEnabled = preferences.getBoolean(KEY_AI_ENABLED, BrowserRuntimeSettings.DEFAULT_AI_ENABLED)
         val initialOwner = if (requestedAiStart || aiControlEnabled) BrowserOwner.AI else BrowserOwner.HUMAN
+        // A window that starts an AI session uses the AI desktop preset; a window that joins a
+        // running session keeps the shape that session already has.
+        if (requestedAiStart) session.enterAiDesktopRenderingPreset()
         // Open through the session so the host surface and shared page manager are established,
         // then adopt exactly that WebView. Reopening an already-active session is a no-op.
         val initial = session.open(initialOwner)
@@ -402,7 +418,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         if (adoptingGateway == null) {
         advancedController = BrowserAdvancedController(
             context = this,
-            debugEnabled = preferences.getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false),
+            debugEnabled = preferences.isAdvancedDebugEnabled(),
             networkMutationEnabled = preferences.getBoolean(BrowserRuntimeSettings.KEY_NETWORK_MUTATION_ENABLED, false),
         )
         commandExecutor = BrowserCommandExecutor(
@@ -440,11 +456,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
                     }
                     "debug", "network" -> {
                         if (family == "debug" && args.optString("action") == "rendering") {
-                            callback(BrowserRenderingCommand(
-                                read = { BrowserRenderingPreferences.read(preferences) },
-                                write = { BrowserRenderingPreferences.write(preferences, it) },
-                                apply = ::applyRenderingPolicy,
-                            ).execute(args, stillAuthorized))
+                            callback(executeRenderingCommand(args, stillAuthorized))
                             return@advanced
                         }
                         val controller = advancedController
@@ -512,7 +524,8 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         readReturnComponent(intent)?.let { returnComponent = it }
         val snapshot = adoptingGateway?.setVisible(true) ?: lifecycleController.setVisible(true)
         if (snapshot.lifecycle == BrowserLifecycle.CLOSING) {
-            releaseSession(finishActivity = true)
+            // The session already knows why it closes; the reason must not become UNKNOWN.
+            releaseSession(finishActivity = true, reason = snapshot.closeReason)
             return
         }
         cancelIdleAlarm()
@@ -526,7 +539,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         if (closed) return
         val snapshot = adoptingGateway?.setVisible(true) ?: lifecycleController.setVisible(true)
         if (snapshot.lifecycle == BrowserLifecycle.CLOSING) {
-            releaseSession(finishActivity = true)
+            releaseSession(finishActivity = true, reason = snapshot.closeReason)
             return
         }
         cancelIdleAlarm()
@@ -619,7 +632,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             webView?.onPause()
             publishStatus(snapshot)
             if (snapshot.lifecycle == BrowserLifecycle.CLOSING) {
-                releaseSession(finishActivity = true)
+                releaseSession(finishActivity = true, reason = snapshot.closeReason)
             } else {
                 scheduleIdleAlarm(snapshot)
                 scheduleLifecycleMonitor()
@@ -1249,6 +1262,34 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             attachPageCallbacks(view, attachGate = true)
         }
 
+        override fun activatePage(pageId: String, restoredUrl: String?): Boolean =
+            this@BrowserActivity.activatePage(pageId, restoredUrl)
+
+        override fun releasePageSurface(view: WebView, pageId: String): Boolean {
+            // The session owns the surface disposal; the window only drops its page-level state.
+            if (pendingFileChooserWebView === view) cancelPendingFileChooser()
+            if (pendingUploadChooser?.view === view) cancelPendingUploadChooser()
+            pendingUploadActivation?.takeIf { it.view === view }?.let { activation ->
+                mainHandler.removeCallbacks(activation.timeout)
+                pendingUploadActivation = null
+            }
+            pendingJavaScriptDialogDismissals.remove(view)?.toList()?.forEach { dismiss -> runCatching(dismiss) }
+            return true
+        }
+
+        override fun onPageFailure(messageRes: Int) {
+            toast(messageRes)
+        }
+
+        override fun onPagesChanged() {
+            updatePagesButton()
+        }
+
+        override fun onRenderingPolicyChanged() {
+            // The page layout may have changed under the picker; its coordinates are stale.
+            cancelElementPicker()
+        }
+
         override fun executePage(action: String, args: JSONObject): BrowserPageCommandResult? =
             runCatching { executePageCommand(action, args) }.getOrNull()
 
@@ -1282,11 +1323,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             callback: (JSONObject) -> Unit,
         ): Boolean {
             if (family == "debug" && args.optString("action") == "rendering") {
-                callback(BrowserRenderingCommand(
-                    read = { BrowserRenderingPreferences.read(preferences) },
-                    write = { BrowserRenderingPreferences.write(preferences, it) },
-                    apply = ::applyRenderingPolicy,
-                ).execute(args, authorized))
+                callback(executeRenderingCommand(args, authorized))
                 return true
             }
             val controller = advancedController ?: return false
@@ -1339,7 +1376,9 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         when (action) {
             "back" -> view.goBackOrForward(-1)
             "forward" -> view.goBackOrForward(1)
-            "reload" -> view.reload()
+            // A viewport script that joined after the current document was created needs a new
+            // navigation, so the reload goes through the factory that owns the surface.
+            "reload" -> reloadSurface(view)
         }
         updateNavigationButtons()
         return true
@@ -1422,6 +1461,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         moreButton?.contentDescription = uiContext.getString(R.string.browser_more)
         selectionButton?.contentDescription = uiContext.getString(R.string.browser_selection_tab)
         updateBookmarkButton()
+        updatePagesButton()
         addressField?.hint = uiContext.getString(R.string.browser_address_hint)
         findField?.hint = uiContext.getString(R.string.browser_find_hint)
     }
@@ -1456,7 +1496,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             webView?.let { view -> navigateAction(historyTargetUrl(view, 1)) { it.goForward() } }
         }
         reloadButton = iconButton(CommonR.drawable.ic_refresh, R.string.browser_refresh) {
-            webView?.let { view -> navigateAction(view.url) { it.reload() } }
+            webView?.let { view -> navigateAction(view.url) { reloadSurface(it) } }
         }
         navigationGroup.addView(backButton, LinearLayout.LayoutParams(dp(38), dp(40)))
         navigationGroup.addView(forwardButton, LinearLayout.LayoutParams(dp(38), dp(40)))
@@ -1469,11 +1509,40 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         collapseButton = iconButton(CommonR.drawable.ic_x, R.string.browser_collapse) { collapseToHome() }
         titleView = null
         titleRow.addView(navigationGroup)
-        titleRow.addView(View(uiContext), LinearLayout.LayoutParams(0, 1, 1f))
         selectionButton = iconButton(CommonR.drawable.ic_browser_selection, R.string.browser_selection_tab) {
             showElementPicker()
         }.apply { background = roundedBackground(COLOR_PAPER, COLOR_LINE, dp(22)) }
-        titleRow.addView(selectionButton, LinearLayout.LayoutParams(dp(40), dp(40)))
+        titleRow.addView(selectionButton, LinearLayout.LayoutParams(dp(40), dp(40)).apply {
+            marginStart = dp(8)
+        })
+        titleRow.addView(View(uiContext), LinearLayout.LayoutParams(0, 1, 1f))
+        pagesButton = FrameLayout(uiContext).apply {
+            isClickable = true
+            isFocusable = true
+            background = selectableBackground()
+            contentDescription = uiContext.getString(R.string.browser_pages_title)
+            setOnClickListener { showPagesDialog() }
+        }
+        pagesIcon = ImageView(uiContext).apply {
+            setImageResource(CommonR.drawable.ic_browser_window)
+            setColorFilter(COLOR_INK)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        pagesButton?.addView(pagesIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        pagesCount = TextView(uiContext).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(COLOR_INK)
+            setIncludeFontPadding(false)
+            background = roundedBackground(COLOR_PAPER, COLOR_LINE, dp(6))
+            visibility = View.GONE
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        pagesButton?.addView(pagesCount, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+        titleRow.addView(pagesButton, LinearLayout.LayoutParams(dp(40), dp(40)))
         bookmarkButton = iconButton(R.drawable.ic_browser_star_toggle, R.string.browser_bookmark_add) {
             toggleCurrentPageBookmark()
         }
@@ -1623,8 +1692,10 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         if (previous == next) return
         runtimePalette = next
         pageManager?.all?.forEach { page ->
-            page.content.context.setTheme(if (next.dark) R.style.BrowserRuntimeThemeDark else R.style.BrowserRuntimeTheme)
-            BrowserWebTheme.apply(page.content, BrowserWebThemePolicy(next.dark, next.paper))
+            // An evicted tab owns no surface; its theme is applied again on restore.
+            val content = page.content ?: return@forEach
+            content.context.setTheme(if (next.dark) R.style.BrowserRuntimeThemeDark else R.style.BrowserRuntimeTheme)
+            BrowserWebTheme.apply(content, BrowserWebThemePolicy(next.dark, next.paper))
         }
         uiContext = ContextThemeWrapper(
             uiContext,
@@ -1740,6 +1811,20 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         return row
     }
 
+    /** Shows the tab-list entry as a page icon for one tab and a numbered tile for multiple tabs. */
+    private fun updatePagesButton() {
+        val button = pagesButton ?: return
+        val count = pageManager?.size ?: 0
+        val multiple = count > 1
+        pagesIcon?.visibility = if (multiple) View.GONE else View.VISIBLE
+        pagesCount?.apply {
+            visibility = if (multiple) View.VISIBLE else View.GONE
+            text = if (multiple) count.toString() else ""
+        }
+        val title = uiContext.getString(R.string.browser_pages_title)
+        button.contentDescription = if (multiple) "$title $count" else title
+    }
+
     private fun createWebView() {
         if (webView != null) return
         val adopting = adoptingGateway
@@ -1749,6 +1834,11 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
                 ?: adopting.open(lifecycleController.snapshot().owner).let { adopting.host.surfaceOrNull() }
                 ?: return
             pageManager = adopting.pageManagerOrNull()
+            updatePagesButton()
+            // The adopted session owns the page set; the window drives its controller so both
+            // layers share one tab list and one live-surface budget.
+            pageController = adopting.pageControllerOrNull()
+            // The session owns the protection probes and the eviction budget for this page set.
             attachPageCallbacks(view, attachGate = true)
             val root = findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as? LinearLayout
             val container = pageContainer ?: FrameLayout(uiContext)
@@ -1765,11 +1855,20 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             return
         }
         pageManager = BrowserPageManager()
+        // The memory class is constant for the process, so the live-surface budget is resolved once.
+        pageController = BrowserPageSetController(
+            pageManager!!,
+            BrowserPageProtection(),
+            BrowserLiveCapacity.forContext(applicationContext),
+        )
+        pageController?.refreshProtectionSignals = { refreshLocalPageProtection() }
+        pageController?.bindHost(localPageHost())
         val view = createPageWebView()
         val page = pageManager?.add(view) ?: run {
             destroyPageWebView(view)
             return
         }
+        updatePagesButton()
         webView = view
         val root = findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as? LinearLayout
         val container = FrameLayout(uiContext).apply {
@@ -1790,6 +1889,41 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         val surface = adoptingGateway?.createPageSurface() ?: pageFactory.create()
         return attachPageCallbacks(surface, attachGate)
     }
+
+    /** The page host of a window that does not adopt a session. */
+    private fun localPageHost(): BrowserPageSetController.Host<WebView> =
+        object : BrowserPageSetController.Host<WebView> {
+            override fun createSurface(): WebView = createPageWebView()
+
+            override fun installSurface(surface: WebView) {
+                attachPageCallbacks(surface, attachGate = true)
+            }
+
+            override fun prepareSurface(surface: WebView): Boolean =
+                adoptingGateway?.host?.setActiveSurface(surface) ?: true
+
+            override fun releaseSurface(surface: WebView, pageId: String) {
+                if (pageId.isNotBlank()) pageController?.clearProtection(pageId)
+                releasePageWebView(surface, pageId)
+            }
+
+            override fun activateTab(pageId: String, restoredUrl: String?): Boolean =
+                activatePage(pageId, restoredUrl)
+
+            override fun loadInitialUrl(surface: WebView, url: String?) {
+                pageStateTracker.begin(surface, url ?: "about:blank")
+                surface.loadUrl(url ?: "about:blank")
+            }
+
+            override fun loadRestoredUrl(surface: WebView, url: String) {
+                // A restored tab is a fresh document: advance the generation so the old AI
+                // observation and node references cannot be reused.
+                pageStateTracker.begin(surface, url)
+                commandExecutor?.onDocumentStarted()
+                advancedController?.onPageChanged(url)
+                surface.loadUrl(url)
+            }
+        }
 
     /**
      * Installs the activity's page callbacks (downloads, dialogs, upload chooser, navigation and
@@ -1863,53 +1997,13 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
                 // Single shared popup path: the adopted session owns new-window policy/creation.
                 adoptingGateway?.let { return it.handleCreateWindow(view, isUserGesture, resultMsg) }
-                val parent = view ?: return false
-                val manager = pageManager ?: return false
-                val parentPageId = manager.all.firstOrNull { it.content === parent }?.id ?: return false
-                if (closed || lifecycleController.snapshot().owner != BrowserOwner.AI ||
-                    !isActivePage(parent) ||
-                    resultMsg == null || manager.size >= BrowserPageManager.MAX_PAGES
-                ) return false
-                val claim = commandExecutor?.claimBrowserEventExpectation(parentPageId, "new_window") ?: return false
-                val dispatchAuth = lifecycleController.snapshot()
-                val previousActive = manager.activePageId
-                val child = runCatching { createPageWebView(attachGate = false) }.getOrNull() ?: return false
-                val childPage = manager.add(child)
-                if (childPage == null) {
-                    destroyPageWebView(child)
-                    return false
-                }
-                previousActive?.let(manager::switchTo)
-                val transport = resultMsg.obj as? WebView.WebViewTransport
-                if (transport == null) {
-                    manager.remove(child)
-                    destroyPageWebView(child)
-                    return false
-                }
-                transport.webView = child
-                val latestAuth = lifecycleController.snapshot()
-                if (!claim.isValid() || latestAuth.owner != BrowserOwner.AI ||
-                    latestAuth.sessionGeneration != dispatchAuth.sessionGeneration ||
-                    latestAuth.controlGeneration != dispatchAuth.controlGeneration || closed || !isActivePage(parent)
-                ) {
-                    manager.remove(child)
-                    destroyPageWebView(child)
-                    return false
-                }
-                val published = commandExecutor?.publishBrowserEvent("new_window", parentPageId,
-                    JSONObject().put("newPageId", childPage.id))
-                if (published == null) {
-                    manager.remove(child)
-                    destroyPageWebView(child)
-                    return false
-                }
-                resultMsg.sendToTarget()
-                return true
+                // A window without an adopted session runs the same policy through the shared
+                // page controller, so a human gesture opens a real foreground tab here too.
+                return handleLocalCreateWindow(view, isUserGesture, resultMsg)
             }
 
             override fun onJsAlert(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult?): Boolean =
                 handleJavaScriptDialog(view, url, "alert", message, null, result, null)
-
             override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: android.webkit.JsResult?): Boolean =
                 handleJavaScriptDialog(view, url, "confirm", message, null, result, null)
 
@@ -1992,6 +2086,12 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                // The new document starts with the currently registered scripts, so a viewport
+                // script that joined after the previous document needs no forced navigation.
+                // An adopted session owns its pages, so the session factory keeps that state.
+                // This is recorded before the guard below, because every document start counts.
+                val gateway = adoptingGateway
+                if (gateway != null) gateway.onDocumentStarted(view) else pageFactory.onDocumentStarted(view)
                 if (url != null && view.url != url) return
                 pageStateTracker.pageStarted(view, url, view.url)
                 if (pendingFileChooserWebView === view) cancelPendingFileChooser()
@@ -2136,6 +2236,125 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         return view
     }
 
+    /**
+     * New-window handling for a window that does not adopt a session. It applies the same policy
+     * as the shared session path: a human gesture opens a real foreground tab, an expected AI
+     * window stays in the background, and everything else is rejected.
+     */
+    private fun handleLocalCreateWindow(
+        view: WebView?,
+        isUserGesture: Boolean,
+        resultMsg: android.os.Message?,
+    ): Boolean {
+        val parent = view ?: return false
+        val message = resultMsg ?: return false
+        val manager = pageManager ?: return false
+        val controller = pageController ?: return false
+        val parentPage = manager.all.firstOrNull { it.content === parent } ?: return false
+        val snapshot = lifecycleController.snapshot()
+        if (closed || snapshot.lifecycle != BrowserLifecycle.ACTIVE) return false
+        if (manager.size >= BrowserPageManager.MAX_PAGES) {
+            toast(R.string.browser_pages_limit)
+            return false
+        }
+        val parentActive = isActivePage(parent)
+        val automationEnabled = preferences.getBoolean(KEY_AI_ENABLED, BrowserRuntimeSettings.DEFAULT_AI_ENABLED)
+        val claim = if (snapshot.owner == BrowserOwner.AI && parentActive && automationEnabled) {
+            commandExecutor?.claimBrowserEventExpectation(parentPage.id, "new_window")
+        } else {
+            null
+        }
+        val decision = BrowserPopupPolicy.decide(
+            owner = snapshot.owner,
+            automationEnabled = automationEnabled,
+            activePage = parentActive,
+            hasExpectedClaim = claim != null,
+            userGesture = isUserGesture,
+            pageCount = manager.size,
+            maxPages = BrowserPageManager.MAX_PAGES,
+            visible = snapshot.visible,
+            sessionActive = snapshot.lifecycle == BrowserLifecycle.ACTIVE,
+        )
+        if (decision == BrowserPopupDecision.REJECT) return false
+        if (!controller.makeRoom(keepPageId = parentPage.id)) {
+            toast(R.string.browser_pages_busy)
+            return false
+        }
+        val child = runCatching { createPageWebView(attachGate = false) }.getOrNull() ?: run {
+            toast(R.string.browser_page_error)
+            return false
+        }
+        val background = decision == BrowserPopupDecision.AI_EXPECTED
+        // The parent page is the fallback target: a failed new window must leave it visible.
+        val previousActiveId = manager.activePageId
+        val childPage = manager.add(child, activate = !background) ?: run {
+            releasePageWebView(child, "")
+            toast(R.string.browser_pages_limit)
+            return false
+        }
+        updatePagesButton()
+        val transport = message.obj as? WebView.WebViewTransport
+        if (transport == null) {
+            manager.remove(child)
+            updatePagesButton()
+            releasePageWebView(child, childPage.id)
+            toast(R.string.browser_page_error)
+            return false
+        }
+        transport.webView = child
+        // Undoes the child tab and restores the parent page as the visible one.
+        fun rollbackChild() {
+            transport.webView = null
+            manager.remove(child)
+            updatePagesButton()
+            // The scoped release keeps the browser events of the other tabs alive.
+            releasePageWebView(child, childPage.id)
+            if (background) return
+            previousActiveId?.let { previousId ->
+                manager.page(previousId)?.let { previous ->
+                    manager.switchTo(previousId)
+                    if (!activatePage(previous)) {
+                        // The parent cannot be shown again; the window keeps the previous view.
+                        toast(R.string.browser_page_error)
+                    }
+                }
+            }
+        }
+        // Revalidate the AI authorization before the window is committed.
+        if (background) {
+            val latest = lifecycleController.snapshot()
+            if (claim?.isValid() != true || latest.owner != BrowserOwner.AI ||
+                latest.sessionGeneration != snapshot.sessionGeneration ||
+                latest.controlGeneration != snapshot.controlGeneration || closed || !isActivePage(parent)
+            ) {
+                rollbackChild()
+                return false
+            }
+        } else {
+            // A human gesture opens a real tab and shows it before the transport is committed.
+            if (!activatePage(childPage)) {
+                rollbackChild()
+                toast(R.string.browser_page_error)
+                return false
+            }
+            manager.switchTo(childPage.id)
+        }
+        if (runCatching { message.sendToTarget() }.isFailure) {
+            rollbackChild()
+            toast(R.string.browser_page_error)
+            return false
+        }
+        if (background) {
+            val published = commandExecutor?.publishBrowserEvent("new_window", parentPage.id,
+                JSONObject().put("newPageId", childPage.id))
+            if (published == null) {
+                rollbackChild()
+                return false
+            }
+        }
+        return true
+    }
+
     private fun handleJavaScriptDialog(
         view: WebView?, url: String?, dialogType: String, message: String?, defaultValue: String?,
         result: android.webkit.JsResult?, promptResult: android.webkit.JsPromptResult?,
@@ -2240,8 +2459,15 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         pageManager?.update(view, title.take(MAX_PAGE_TITLE_CHARS), url.take(MAX_PAGE_URL_CHARS))
     }
 
-    private fun activatePage(page: BrowserPageManager.Page<WebView>): Boolean {
-        val target = page.content
+    /**
+     * Shows a tab in the foreground. An evicted tab owns no surface and is refused here; the page
+     * controller restores it before it calls this method.
+     *
+     * [restoredUrl] carries the last committed URL of a restored tab: its fresh surface has no
+     * committed document yet, so the address bar and the document identity must use the real URL.
+     */
+    private fun activatePage(page: BrowserPageManager.Page<WebView>, restoredUrl: String? = null): Boolean {
+        val target = page.content ?: return false
         val current = webView
         if (current === target) {
             // Idempotent: the UI already shows the target; make the host surface agree (this also
@@ -2269,15 +2495,60 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         commandExecutor?.onDocumentStarted()
         commandExecutor?.attachActionGate()
         // Real target switch: onPageChanged revokes the old CDP target and updates the URL once.
-        advancedController?.onPageChanged(target.url)
-        addressField?.setText(browserAddressText(target.url))
+        val targetUrl = restoredUrl?.takeIf { it.isNotBlank() } ?: target.url
+        advancedController?.onPageChanged(targetUrl)
+        addressField?.setText(browserAddressText(targetUrl))
         progressBar?.visibility = View.GONE
         updateNavigationButtons()
         return true
     }
 
+    /** Shows a tab by id and keeps the manager's active pointer in step. */
+    private fun activatePage(pageId: String, restoredUrl: String? = null): Boolean {
+        val manager = pageManager ?: return false
+        val page = manager.page(pageId) ?: return false
+        if (!activatePage(page, restoredUrl)) return false
+        manager.switchTo(pageId)
+        return true
+    }
+
+    /**
+     * Releases a surface the page set reclaimed. Unlike [destroyPageWebView] this never
+     * invalidates the browser events of the other tabs: only the released page is affected.
+     */
+    private fun releasePageWebView(view: WebView, pageId: String) {
+        uploadActivationIsolation.release(view)
+        // A session-owned surface carries the session factory's script handlers; the window
+        // destroys the WebView, so the session must drop them with it.
+        adoptingGateway?.releasePageSurface(view)
+        pendingUploadActivation?.takeIf { it.view === view }?.let { activation ->
+            mainHandler.removeCallbacks(activation.timeout)
+            pendingUploadActivation = null
+            completeUploadActivation(activation, uploadResult("UPLOAD_ACTIVATION_UNRESOLVED", activation.dispatched))
+        }
+        pendingJavaScriptDialogDismissals.remove(view)?.toList()?.forEach { dismiss -> runCatching(dismiss) }
+        if (pageId.isNotBlank()) commandExecutor?.invalidatePageBrowserEvents(pageId)
+        pageStateTracker.remove(view)
+        BrowserVisualScript.remove(view)
+        pageFactory.release(view)
+        if (pendingFileChooserWebView === view) cancelPendingFileChooser()
+        if (pendingUploadChooser?.view === view) {
+            pendingUploadChooser?.grantId?.let(::revokeUploadGrant)
+            cancelPendingUploadChooser()
+        }
+        view.stopLoading()
+        view.webChromeClient = null
+        view.webViewClient = WebViewClient()
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.removeAllViews()
+        view.destroy()
+    }
+
     private fun destroyPageWebView(view: WebView) {
         uploadActivationIsolation.release(view)
+        // A session-owned surface carries the session factory's script handlers; the window
+        // destroys the WebView, so the session must drop them with it.
+        adoptingGateway?.releasePageSurface(view)
         pendingUploadActivation?.takeIf { it.view === view }?.let { activation ->
             mainHandler.removeCallbacks(activation.timeout)
             pendingUploadActivation = null
@@ -2287,6 +2558,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         commandExecutor?.invalidateBrowserEvents()
         pageStateTracker.remove(view)
         BrowserVisualScript.remove(view)
+        pageFactory.release(view)
         if (pendingFileChooserWebView === view) cancelPendingFileChooser()
         if (pendingUploadChooser?.view === view) {
             pendingUploadChooser?.grantId?.let(::revokeUploadGrant)
@@ -2305,16 +2577,20 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             destroyPageWebView(view)
             return true
         }
+        val controller = pageController ?: run {
+            destroyPageWebView(view)
+            return true
+        }
         val page = manager.all.firstOrNull { it.content === view } ?: run {
             destroyPageWebView(view)
             return true
         }
-        val wasActive = manager.activePageId == page.id
         if (manager.size > 1) {
-            val closedPage = manager.close(page.id)
-            if (closedPage != null) {
-                if (wasActive) activatePage(closedPage.active)
-                destroyPageWebView(view)
+            // The controller removes the dead tab and restores an evicted successor when the
+            // dead tab was the active one.
+            val outcome = controller.close(page.id)
+            if (outcome.executed) {
+                updatePagesButton()
                 bumpPageContextPreservingOwner()
                 return true
             }
@@ -2340,101 +2616,77 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
     }
 
     private fun pageResultData(): JSONObject {
-        val manager = pageManager ?: return JSONObject()
-        val pages = JSONArray()
-        manager.all.forEach { page ->
-            pages.put(JSONObject()
-                .put("pageId", page.id)
-                .put("title", page.title.take(MAX_PAGE_TITLE_CHARS))
-                .put("url", safePageUrl(page.url))
-                .put("active", page.id == manager.activePageId))
+        val controller = pageController ?: return JSONObject()
+        return controller.listData()
+    }
+
+    /**
+     * Recomputes the protection signals of the page set from the window's live state. A tab with
+     * a pending dialog, chooser, upload grant or event subscription keeps its surface.
+     */
+    private fun refreshLocalPageProtection() {
+        // An adopted session computes the protection signals from its own state.
+        val gateway = adoptingGateway
+        if (gateway != null) {
+            gateway.refreshPageProtection()
+            return
         }
-        return JSONObject()
-            .put("pages", pages)
-            .put("activePageId", manager.activePageId ?: JSONObject.NULL)
-            .put("limit", BrowserPageManager.MAX_PAGES)
+        val controller = pageController ?: return
+        val manager = pageManager ?: return
+        val dialogPageIds = pendingJavaScriptDialogDismissals.keys.mapNotNull { view ->
+            manager.all.firstOrNull { it.content === view }?.id
+        }.toSet()
+        val chooserPageIds = setOfNotNull(
+            pendingFileChooserWebView?.let { view -> manager.all.firstOrNull { it.content === view }?.id },
+            pendingUploadChooser?.view?.let { view -> manager.all.firstOrNull { it.content === view }?.id },
+            pendingUploadActivation?.view?.let { view -> manager.all.firstOrNull { it.content === view }?.id },
+        )
+        val capturePageId = webView?.let { view ->
+            manager.all.firstOrNull { it.content === view }?.id
+        }
+        // Every live event subscription protects its page, over all event kinds.
+        val subscribedPageIds = runCatching { commandExecutor?.eventSubscribedPageIds() }.getOrNull().orEmpty()
+        val observedPageIds = runCatching { commandExecutor?.observedPageIds() }.getOrNull().orEmpty()
+        controller.refreshProtection(
+            pendingDialogPageIds = dialogPageIds + chooserPageIds,
+            capturePageId = capturePageId,
+            probe = object : BrowserPageProtectionProbe {
+                override fun hasEventSubscription(pageId: String): Boolean = pageId in subscribedPageIds
+
+                override fun isObserved(pageId: String): Boolean = pageId in observedPageIds
+
+                override fun hasUploadBinding(pageId: String): Boolean =
+                    uploadGrantStore.grantsForPage(pageId).isNotEmpty()
+            },
+        )
     }
 
-    private fun safePageUrl(raw: String): String {
-        if (raw == "about:blank") return raw
-        return runCatching {
-            val uri = java.net.URI(raw)
-            val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return@runCatching "about:blank"
-            val host = uri.host ?: return@runCatching "about:blank"
-            if (scheme !in setOf("http", "https")) return@runCatching "about:blank"
-            val authorityHost = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
-            val defaultPort = (scheme == "http" && uri.port == 80) || (scheme == "https" && uri.port == 443)
-            val port = if (uri.port >= 0 && !defaultPort) ":${uri.port}" else ""
-            "$scheme://$authorityHost$port/"
-        }.getOrDefault("about:blank").take(MAX_PAGE_URL_CHARS)
-    }
-
+    /**
+     * The mounted window serves the page commands through the shared controller, so the mounted
+     * and the background path report the same codes and the same page list.
+     */
     private fun executePageCommand(action: String, args: JSONObject): BrowserPageCommandResult {
         val manager = pageManager ?: return BrowserPageCommandResult("CLOSED", false, JSONObject())
-        if (action == "list") return BrowserPageCommandResult("OK", false, pageResultData())
+        val controller = pageController ?: return BrowserPageCommandResult("CLOSED", false, JSONObject())
+        // The list is a read that succeeded; the mounted and the background path share the same
+        // result so the two commands cannot drift apart.
+        if (action == "list") return controller.listResult()
         val targetId = args.optString("pageId")
-        when (action) {
+        val outcome = when (action) {
             "new" -> {
-                if (manager.size >= BrowserPageManager.MAX_PAGES) {
-                    return BrowserPageCommandResult("PAGE_LIMIT", false, pageResultData())
-                }
                 if (pageContainer == null) {
                     return BrowserPageCommandResult("PAGE_CREATE_FAILED", false, pageResultData())
                 }
-                val created = runCatching { createPageWebView() }.getOrElse {
-                    return BrowserPageCommandResult("PAGE_CREATE_FAILED", false, pageResultData())
-                }
-                // Preflight the host reparent before committing to the manager.
-                if (adoptingGateway?.host?.setActiveSurface(created) == false) {
-                    destroyPageWebView(created)
-                    return BrowserPageCommandResult("PAGE_CREATE_FAILED", false, pageResultData())
-                }
-                val previousActive = manager.active
-                val page = manager.add(created) ?: run {
-                    destroyPageWebView(created)
-                    return BrowserPageCommandResult("PAGE_LIMIT", false, pageResultData())
-                }
-                fun restorePrevious() {
-                    val previous = previousActive ?: return
-                    manager.switchTo(previous.id)
-                    // activatePage is host-aligning even when the UI webView already equals the
-                    // target, so it restores the host surface after a failed reparent.
-                    activatePage(previous)
-                }
-                if (!activatePage(page)) {
-                    manager.close(page.id)
-                    restorePrevious()
-                    destroyPageWebView(created)
-                    return BrowserPageCommandResult("PAGE_CREATE_FAILED", false, pageResultData())
-                }
-                runCatching { created.loadUrl("about:blank") }.onFailure {
-                    manager.close(page.id)
-                    restorePrevious()
-                    destroyPageWebView(created)
-                    return BrowserPageCommandResult("PAGE_CREATE_FAILED", false, pageResultData())
-                }
-                return BrowserPageCommandResult("OK", true, pageResultData(), contextChanged = true)
+                controller.new(null)
             }
             "switch" -> {
-                val page = manager.page(targetId)
-                    ?: return BrowserPageCommandResult("PAGE_NOT_FOUND", false, pageResultData())
-                if (page.id == manager.activePageId) {
-                    return BrowserPageCommandResult("OK", false, pageResultData())
+                if (manager.page(targetId) == null) {
+                    return BrowserPageCommandResult("PAGE_NOT_FOUND", false, pageResultData())
                 }
                 if (pageContainer == null) {
                     return BrowserPageCommandResult("PAGE_SWITCH_FAILED", false, pageResultData())
                 }
-                // Prepare the host reparent before mutating the manager's active page.
-                if (!BrowserPageTransactions.activate(manager, page.id) {
-                        adoptingGateway?.host?.setActiveSurface(it) ?: true
-                    }
-                ) {
-                    return BrowserPageCommandResult("PAGE_SWITCH_FAILED", false, pageResultData())
-                }
-                if (!activatePage(page)) {
-                    return BrowserPageCommandResult("PAGE_SWITCH_FAILED", false, pageResultData())
-                }
-                return BrowserPageCommandResult("OK", true, pageResultData(), contextChanged = true)
+                controller.switchTo(targetId)
             }
             "close" -> {
                 if (manager.page(targetId) == null) {
@@ -2443,25 +2695,18 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
                 if (manager.size <= 1) {
                     return BrowserPageCommandResult("LAST_PAGE", false, pageResultData())
                 }
-                if (manager.activePageId == targetId && pageContainer == null) {
-                    return BrowserPageCommandResult("PAGE_CLOSE_FAILED", false, pageResultData())
-                }
-                val closed = BrowserPageTransactions.close(manager, targetId) {
-                    adoptingGateway?.host?.setActiveSurface(it) ?: true
-                } ?: return BrowserPageCommandResult("PAGE_CLOSE_FAILED", false, pageResultData())
-                // Closing an inactive page is not a target switch: leave the active document
-                // identity / CDP network capture untouched. Only an active close reparents the UI.
-                val switched = !closed.wasActive || activatePage(closed.result.active)
-                destroyPageWebView(closed.result.removed.content)
-                updateNavigationButtons()
-                return if (switched) {
-                    BrowserPageCommandResult("OK", true, pageResultData(), contextChanged = true)
-                } else {
-                    BrowserPageCommandResult("PAGE_SWITCH_FAILED", false, pageResultData())
-                }
+                controller.close(targetId)
             }
+            else -> return BrowserPageCommandResult("INVALID_ARGUMENT", false, pageResultData())
         }
-        return BrowserPageCommandResult("INVALID_ARGUMENT", false, pageResultData())
+        updateNavigationButtons()
+        updatePagesButton()
+        return BrowserPageCommandResult(
+            outcome.code,
+            outcome.executed,
+            pageResultData(),
+            contextChanged = outcome.contextChanged,
+        )
     }
 
     private fun showPagesDialog() {
@@ -2512,7 +2757,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
                 setTextColor(COLOR_INK)
             })
             details.addView(TextView(uiContext).apply {
-                text = safePageUrl(page.url)
+                text = browserSafePageUrl(page.url, MAX_PAGE_URL_CHARS)
                 textSize = 11f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -2551,7 +2796,11 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
             }
             if (!preparePageUiMutation()) return@requestHumanAction
             val result = executePageCommand("new", JSONObject())
-            if (result.executed == true) bumpPageContextPreservingOwner() else toast(R.string.browser_page_error)
+            if (result.executed == true) {
+                bumpPageContextPreservingOwner()
+            } else {
+                toast(pageFailureRes(result.code))
+            }
             onComplete()
         }
     }
@@ -2564,9 +2813,21 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         requestHumanAction {
             if (manager.page(pageId) == null || !preparePageUiMutation()) return@requestHumanAction
             val result = executePageCommand("switch", JSONObject().put("pageId", pageId))
-            if (result.executed == true) bumpPageContextPreservingOwner() else toast(R.string.browser_page_error)
+            if (result.executed == true) {
+                bumpPageContextPreservingOwner()
+            } else {
+                toast(pageFailureRes(result.code))
+            }
             onComplete()
         }
+    }
+
+    /** Maps a page command error code onto the message the user sees. */
+    private fun pageFailureRes(code: String): Int = when (code) {
+        "PAGE_LIMIT" -> R.string.browser_pages_limit
+        BrowserPageSetController.PAGE_CAPACITY_BUSY -> R.string.browser_pages_busy
+        "PAGE_NOT_FOUND" -> R.string.browser_page_error
+        else -> R.string.browser_page_error
     }
 
     private fun closePageFromUi(pageId: String, onComplete: () -> Unit = {}) {
@@ -2580,7 +2841,11 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         requestHumanAction {
             if (manager.page(pageId) == null || manager.size <= 1 || !preparePageUiMutation()) return@requestHumanAction
             val result = executePageCommand("close", JSONObject().put("pageId", pageId))
-            if (result.executed == true) bumpPageContextPreservingOwner() else toast(R.string.browser_page_error)
+            if (result.executed == true) {
+                bumpPageContextPreservingOwner()
+            } else {
+                toast(pageFailureRes(result.code))
+            }
             onComplete()
         }
     }
@@ -3581,10 +3846,74 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
     }
 
     private fun applyRenderingSettings(view: WebView, settings: BrowserRenderingSettings) {
+        // An adopted session owns the shape of its pages: the session factory applies the
+        // settings, so a session surface never carries two rendering owners (and so the
+        // session keeps the single owner of the page's viewport script).
+        val gateway = adoptingGateway
+        if (gateway != null) {
+            gateway.applyRenderingToSurface(view, settings)
+            return
+        }
         pageFactory.applyRendering(view, settings)
     }
 
+    /**
+     * Reloads a surface so that the viewport normalization of the current shape applies.
+     *
+     * A script that joined after the current document was created is not injected into the next
+     * plain reload, so the surface is navigated to its URL instead. The factory that owns the
+     * surface decides: the session factory for an adopted session, the window factory otherwise.
+     */
+    private fun reloadSurface(view: WebView) {
+        val gateway = adoptingGateway
+        val navigated = if (gateway != null) {
+            gateway.reloadSurface(view)
+        } else {
+            pageFactory.reload(view)
+        }
+        if (!navigated) view.reload()
+    }
+
+    /**
+     * Serves the rendering command of the running session. An adopted session owns the shape of
+     * its pages, so the tool writes the session policy only and never the user's long-term
+     * settings.
+     *
+     * A window without a session has nowhere to keep a session policy: a read reports the user's
+     * own settings, a write is refused instead of changing the user's long-term settings.
+     */
+    private fun executeRenderingCommand(args: JSONObject, authorized: () -> Boolean): JSONObject {
+        val gateway = adoptingGateway
+        if (gateway != null) return gateway.executeRenderingCommand(args, authorized)
+        return BrowserRenderingFallback.execute(
+            args = args,
+            authorized = authorized,
+            baseline = { BrowserRenderingPreferences.read(preferences) },
+        )
+    }
+
+    /**
+     * Applies a rendering change the user made in this window.
+     *
+     * A session that carries its own shape keeps that shape: only the field the user changed is
+     * replaced, the remaining preset fields survive, and the user's long-term settings are
+     * updated independently so the next session starts from them.
+     */
     private fun changeRenderingSetting(key: String, value: Any, expectedRevision: Long): Boolean {
+        val gateway = adoptingGateway
+        if (gateway != null && gateway.hasRenderingOverride()) {
+            val effective = gateway.effectiveRenderingSettings()
+            val sessionChange = runCatching { effective.update(key, value, expectedRevision) }.getOrNull()
+                ?: return false
+            if (sessionChange.changed) {
+                gateway.writeUserRenderingSettings(sessionChange.settings)
+                gateway.applyRenderingSettings(sessionChange.settings)
+            }
+            // The user named this field explicitly, so the long-term settings follow it even when
+            // the session already showed that value.
+            persistUserRenderingChange(key, value)
+            return true
+        }
         val current = BrowserRenderingPreferences.read(preferences)
         val change = runCatching { current.update(key, value, expectedRevision) }.getOrNull() ?: return false
         if (!change.changed) return true
@@ -3595,8 +3924,30 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         return effective == change.settings
     }
 
+    /**
+     * Mirrors one explicit user change into the user's long-term settings. The user's baseline
+     * keeps its own revision, so a session that is already running is never invalidated by it.
+     */
+    private fun persistUserRenderingChange(key: String, value: Any) {
+        val baseline = BrowserRenderingPreferences.read(preferences)
+        val change = runCatching { baseline.update(key, value, baseline.revision) }.getOrNull() ?: return
+        val saved = runCatching { BrowserRenderingPreferences.write(preferences, change.settings) }.getOrDefault(false)
+        if (!saved) toast(R.string.browser_rendering_save_uncertain)
+    }
+
+    /**
+     * Stores the user's choice for the AI session preset. The switch only shapes the next AI
+     * session; the running session keeps the shape it has.
+     */
+    private fun changeAiDesktopDefault(enabled: Boolean) {
+        val saved = BrowserRenderingPreferences.writeAiDesktopDefault(preferences, enabled)
+        if (!saved) toast(R.string.browser_rendering_save_uncertain)
+        showSettings()
+    }
+
     private fun applyRenderingPolicy(settings: BrowserRenderingSettings) {
-        pageManager?.all?.forEach { applyRenderingSettings(it.content, settings) }
+        // An evicted tab owns no surface; its rendering settings are applied again on restore.
+        pageManager?.all?.forEach { page -> page.content?.let { applyRenderingSettings(it, settings) } }
         if (pageManager == null) webView?.let { applyRenderingSettings(it, settings) }
         cancelElementPicker()
         commandExecutor?.onRenderingSettingsChanged()
@@ -3667,7 +4018,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
 
         val advancedSwitch = CheckBox(uiContext).apply {
             text = uiContext.getText(R.string.browser_advanced_setting)
-            isChecked = preferences.getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false)
+            isChecked = preferences.isAdvancedDebugEnabled()
             setTextColor(COLOR_INK)
             setOnCheckedChangeListener { _, enabled ->
                 setAdvancedEnabled(enabled)
@@ -3679,7 +4030,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         val networkMutationSwitch = CheckBox(uiContext).apply {
             text = uiContext.getText(R.string.browser_network_mutation_setting)
             isChecked = preferences.getBoolean(BrowserRuntimeSettings.KEY_NETWORK_MUTATION_ENABLED, false)
-            isEnabled = preferences.getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false)
+            isEnabled = preferences.isAdvancedDebugEnabled()
             setTextColor(if (isEnabled) COLOR_INK else COLOR_MUTED)
             setOnCheckedChangeListener { _, enabled ->
                 setNetworkMutationEnabled(enabled)
@@ -3695,8 +4046,14 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         body.addView(settingsSeparator())
 
         body.addView(settingsHeading(R.string.browser_rendering_title))
-        val rendering = BrowserRenderingPreferences.read(preferences)
-        BrowserRenderingSettingsPanel.addTo(body, uiContext, COLOR_INK, rendering) { key, value ->
+        // The panel displays the effective page rendering: an adopted session may carry its own
+        // shape, so the effective settings are shown instead of the raw user baseline.
+        val rendering = adoptingGateway?.effectiveRenderingSettings()
+            ?: BrowserRenderingPreferences.read(preferences)
+        BrowserRenderingSettingsPanel.addTo(body, uiContext, COLOR_INK, rendering,
+            aiDesktopDefaultEnabled = BrowserRenderingPreferences.readAiDesktopDefault(preferences),
+            onAiDesktopDefaultChange = { enabled -> changeAiDesktopDefault(enabled) },
+        ) { key, value ->
             requestHumanAction(onRejected = {
                 mainHandler.post {
                     if (!closed && settingsDialog?.isShowing == true &&
@@ -3710,7 +4067,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         body.addView(settingsNote(R.string.browser_rendering_note))
         body.addView(menuRow(R.string.browser_refresh, CommonR.drawable.ic_refresh) {
             settingsDialog?.dismiss()
-            webView?.let { view -> navigateAction(view.url) { it.reload() } }
+            webView?.let { view -> navigateAction(view.url) { reloadSurface(it) } }
         })
         body.addView(settingsSeparator())
 
@@ -3758,12 +4115,12 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
 
     private fun syncAdvancedPermission() {
         WebView.setWebContentsDebuggingEnabled(
-            preferences.getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false),
+            preferences.isAdvancedDebugEnabled(),
         )
     }
 
     private fun refreshAdvancedPermission() {
-        val debugEnabled = preferences.getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false)
+        val debugEnabled = preferences.isAdvancedDebugEnabled()
         val networkMutationEnabled = preferences.getBoolean(BrowserRuntimeSettings.KEY_NETWORK_MUTATION_ENABLED, false)
         advancedController?.updatePermissions(debugEnabled, networkMutationEnabled)
         WebView.setWebContentsDebuggingEnabled(debugEnabled)
@@ -3771,7 +4128,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
 
     private fun showAdvancedPanel() {
         advancedDialog?.dismiss()
-        if (!preferences.getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false)) {
+        if (!preferences.isAdvancedDebugEnabled()) {
             AlertDialog.Builder(uiContext)
                 .setTitle(uiContext.getText(R.string.browser_advanced_panel))
                 .setMessage(uiContext.getText(R.string.browser_advanced_disabled))
@@ -4230,7 +4587,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
     }
 
     private fun setNetworkMutationEnabled(enabled: Boolean) {
-        val permitted = enabled && preferences.getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false)
+        val permitted = enabled && preferences.isAdvancedDebugEnabled()
         preferences.edit()
             .putBoolean(BrowserRuntimeSettings.KEY_NETWORK_MUTATION_ENABLED, permitted)
             .apply()
@@ -4901,8 +5258,11 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         preferences.edit().putInt(KEY_IDLE_MINUTES, minutes).apply()
         val snapshot = lifecycleController.updateIdleTimeout(minutes * MINUTE_MILLIS)
         publishStatus(snapshot)
-        if (snapshot.lifecycle == BrowserLifecycle.CLOSING) releaseSession(finishActivity = true)
-        else scheduleIdleAlarm(snapshot)
+        if (snapshot.lifecycle == BrowserLifecycle.CLOSING) {
+            releaseSession(finishActivity = true, reason = snapshot.closeReason)
+        } else {
+            scheduleIdleAlarm(snapshot)
+        }
     }
 
     private fun settingsHeading(labelRes: Int): View = TextView(uiContext).apply {
@@ -4941,8 +5301,10 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         takeOverForHuman()
         cancelUserNavigation()
         pageManager?.all?.forEach { page ->
-            page.content.stopLoading()
-            page.content.clearHistory()
+            // An evicted tab owns no surface and has no history to clear.
+            val content = page.content ?: return@forEach
+            content.stopLoading()
+            content.clearHistory()
         }
         writeHistoryEntries(emptyList())
         view.clearCache(true)
@@ -5297,7 +5659,7 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         }
         val snapshot = lifecycleController.expireIfNeeded()
         if (snapshot.lifecycle == BrowserLifecycle.CLOSING) {
-            releaseSession(finishActivity = true)
+            releaseSession(finishActivity = true, reason = snapshot.closeReason)
         } else {
             publishStatus(snapshot)
             scheduleIdleAlarm(snapshot)
@@ -6290,6 +6652,21 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         val returnBeforeFinish = finishActivity && transitionForeground && !isFinishing
         releaseBrowserInput()
         synchronized(this) { closed = true }
+        // The window ends the adopted session with it: the gateway is closed and dropped from the
+        // registries, so a later command starts a fresh session instead of addressing this one.
+        val gateway = adoptingGateway
+        if (gateway != null) {
+            // The gateway owns the shared page set and the host surface, so the window must not
+            // destroy them itself: the session close releases them exactly once.
+            pageManager = null
+            pageController = null
+            webView = null
+            commandExecutor = null
+            advancedController = null
+            BrowserSessionRelease.end(gateway, reason)
+        }
+        // The window no longer serves commands, so it must not answer them either.
+        BrowserCommandGatewayRegistry.remove(this)
         uploadApprovalFocusObserver?.close()
         uploadApprovalFocusObserver = null
         failPendingUploadApprovalReplies("SESSION_REVOKED")
@@ -6369,9 +6746,10 @@ class BrowserActivity : Activity(), BrowserCommandGateway {
         val pages = pageManager?.clear().orEmpty()
         val current = webView
         pageManager = null
+        pageController = null
         webView = null
         pages.forEach { page ->
-            runCatching { destroyPageWebView(page.content) }
+            page.content?.let { runCatching { destroyPageWebView(it) } }
         }
         if (current != null && pages.none { it.content === current }) runCatching { destroyPageWebView(current) }
         pageContainer?.removeAllViews()

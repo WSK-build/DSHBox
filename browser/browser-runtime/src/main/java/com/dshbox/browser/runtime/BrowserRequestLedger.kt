@@ -6,7 +6,9 @@ import org.json.JSONObject
  * Process-local bounded idempotency ledger. Access is serialized by the service owner.
  * Pending operations reserve UNKNOWN slots, so effective admission is min(capacity,
  * unknownCapacity - retainedUnknownCount); this guarantees uncertainty can be retained.
- * UNKNOWN reservations expire after their monotonic retention window. This does not survive
+ * UNKNOWN reservations expire after their monotonic retention window, so a backlog of uncertain
+ * outcomes cannot block the service permanently. The durable journal keeps the receipt for a longer
+ * window, so an expired local tombstone is still rejected as a replay there. This does not survive
  * process death; durable replay protection requires a separate persistent journal.
  */
 internal class BrowserRequestLedger<T : Any>(
@@ -64,6 +66,9 @@ internal class BrowserRequestLedger<T : Any>(
         }
         // Each accepted pending request reserves a slot in case its final outcome is uncertain.
         // UNKNOWN completion transfers the reservation; a definite completion releases it.
+        if (pending.size >= capacity || pending.size + unknown.size >= unknownCapacity) {
+            evictExpiredUnknown(now)
+        }
         if (pending.size >= capacity || pending.size + unknown.size >= unknownCapacity) return Claim.Full()
         val entry = Entry<T>(requestId, rawPayload, deadlineAtElapsedMillis)
         entry.waiters += waiter
@@ -112,6 +117,14 @@ internal class BrowserRequestLedger<T : Any>(
         prune(unknown, now, unknownRetentionMillis)
     }
 
+    /**
+     * Releases uncertain tombstones that passed their retention window. Only expired entries are
+     * dropped, so a replay within the window still returns the recorded outcome.
+     */
+    private fun evictExpiredUnknown(now: Long) {
+        prune(unknown, now, unknownRetentionMillis)
+    }
+
     private fun prune(cache: LinkedHashMap<String, Entry<T>>, now: Long, retentionMillis: Long) {
         val iterator = cache.values.iterator()
         while (iterator.hasNext()) {
@@ -135,6 +148,6 @@ internal class BrowserRequestLedger<T : Any>(
         const val DEFAULT_COMPLETED_CAPACITY = 128
         const val DEFAULT_UNKNOWN_CAPACITY = 128
         const val DEFAULT_COMPLETED_RETENTION_MILLIS = 30_000L
-        const val DEFAULT_UNKNOWN_RETENTION_MILLIS = 24L * 60 * 60 * 1000
+        const val DEFAULT_UNKNOWN_RETENTION_MILLIS = 60L * 60 * 1000
     }
 }

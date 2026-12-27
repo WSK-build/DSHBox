@@ -142,7 +142,7 @@
     <string name="browser_pages_title">页面</string>
     <string name="browser_pages_untitled">未命名页面</string>
     <string name="browser_pages_close">关闭页面</string>
-    <string name="browser_pages_limit">最多可同时打开 4 个页面。</string>
+    <string name="browser_pages_limit">最多可同时打开 32 个页面。</string>
     <string name="browser_pages_last">至少保留一个页面。</string>
     <string name="browser_pages_busy">请等待当前 Browser 操作完成。</string>
     <string name="browser_menu_downloads">下载</string>
@@ -292,6 +292,7 @@
     <string name="browser_rendering_device">设备宽度</string>
     <string name="browser_rendering_wide">宽布局</string>
     <string name="browser_rendering_overview">整页适配</string>
+    <string name="browser_rendering_ai_desktop_default">AI 新会话默认启用桌面+宽布局视图</string>
     <string name="browser_rendering_text_scale">文字大小：%1$d%%</string>
     <string name="browser_rendering_note">设置作用于当前及新页面。重新加载可完整应用，未提交的表单内容可能丢失。设备模式用于网站兼容，不会绕过网站限制。</string>
     <string name="browser_rendering_save_uncertain">设置未能永久保存，重启后可能丢失。</string>

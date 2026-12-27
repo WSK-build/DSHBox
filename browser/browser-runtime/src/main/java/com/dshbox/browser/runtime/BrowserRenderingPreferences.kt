@@ -4,6 +4,21 @@ import android.content.SharedPreferences
 
 /** Stores only rendering policy metadata; user-agent strings and page content are never persisted. */
 internal object BrowserRenderingPreferences {
+    /**
+     * User switch for the AI session preset. It is deliberately not part of
+     * [BrowserRenderingSettings]: it is neither a page setting nor part of the rendering protocol,
+     * so it never changes the rendering revision and never reaches the CLI or plugin contracts.
+     */
+    const val KEY_AI_DESKTOP_DEFAULT = "render_ai_desktop_default_enabled"
+
+    /** True when a new AI session should start from the desktop + wide layout preset. */
+    fun readAiDesktopDefault(preferences: SharedPreferences): Boolean =
+        preferences.all[KEY_AI_DESKTOP_DEFAULT] as? Boolean ?: true
+
+    /** Writes the AI session preset switch; false reports that the write did not stick. */
+    fun writeAiDesktopDefault(preferences: SharedPreferences, enabled: Boolean): Boolean =
+        preferences.edit().putBoolean(KEY_AI_DESKTOP_DEFAULT, enabled).commit()
+
     fun read(preferences: SharedPreferences): BrowserRenderingSettings {
         val values = preferences.all
         val ua = BrowserRenderingSettings.UserAgentMode.entries.firstOrNull {

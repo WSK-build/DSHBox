@@ -12,14 +12,30 @@ import android.content.res.Configuration
 internal object BrowserSessionFactory {
     /** Returns the existing session, or creates one; null when generation cannot be reserved. */
     fun createOrReuse(context: Context): BrowserSessionGateway? {
-        BrowserSessionGatewayRegistry.current()?.let { return it }
+        check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            "BrowserSessionFactory must use the main thread"
+        }
+        BrowserSessionGatewayRegistry.current()?.let { existing ->
+            // A session whose idle lease has run out must not be adopted: the next window starts a
+            // fresh session from the user's own settings instead of inheriting the expired
+            // session's shape.
+            val expired = existing.host.expireIfNeeded()
+            if (expired.lifecycle == com.dshbox.browser.api.BrowserLifecycle.ACTIVE) return existing
+            runCatching { existing.close(expired.closeReason) }
+            if (BrowserSessionGatewayRegistry.current() === existing) {
+                BrowserSessionGatewayRegistry.clear(existing)
+            }
+        }
         val appContext = context.applicationContext ?: context
         val generation = reserveGeneration(appContext) ?: return null
+        // One rendering policy per session: the user's long-term settings stay the baseline, the
+        // session keeps its own override on top of it.
+        val renderingPolicy = BrowserSessionRenderingPolicy {
+            BrowserRenderingPreferences.read(BrowserRuntimeSettings.preferences(appContext))
+        }
         val factory = BrowserPageFactory(
             context = appContext,
-            renderingSettings = {
-                BrowserRenderingPreferences.read(BrowserRuntimeSettings.preferences(appContext))
-            },
+            renderingSettings = { renderingPolicy.effective() },
             themePolicy = {
                 val configuration = appContext.resources.configuration
                 val systemDark = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
@@ -38,7 +54,7 @@ internal object BrowserSessionFactory {
             initialSessionGeneration = generation,
         )
         BrowserSessionHostRegistry.install(host)
-        return BrowserSessionGateway(appContext, host, factory).also {
+        return BrowserSessionGateway(appContext, host, factory, renderingPolicy).also {
             BrowserSessionGatewayRegistry.install(it)
         }
     }

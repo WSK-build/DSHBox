@@ -9,6 +9,7 @@ const MAX_REQUEST_FRAME_BYTES = 16 * 1024;
 const MAX_FRAME_BYTES = 256 * 1024;
 const MAX_BUDGET_MS = 60_000;
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+const PAGE_LIMIT_BOUNDS = { min: 1, max: 64 };
 const CHANNEL_FILE = '/opt/browser/run/channel.json';
 const PRECONNECT_FAILURE = Symbol('preconnectFailure');
 const METHODS = new Set(['status', 'open', 'observe', 'wait', 'navigate', 'locate', 'click', 'type', 'scroll', 'screenshot', 'close', 'debug', 'network', 'selection', 'page', 'file', 'upload', 'task', 'collect', 'event', 'control']);
@@ -1639,9 +1640,10 @@ function normalizeResponse(method, requestId, value, action, args) {
       (value.executed !== true || !validNetworkReplayResult(value.data))) return null;
   if (method === 'page' && value.code === 'OK') {
     const pages = value.data.pages;
-    if (!Array.isArray(pages) || pages.length < 1 || pages.length > 4 ||
-        typeof value.data.activePageId !== 'string' || !/^pg-[A-Fa-f0-9]{20}$/.test(value.data.activePageId) ||
-        value.data.limit !== 4) return null;
+    // The runtime reports its own tab ceiling in data.limit; the CLI only bounds it.
+    if (!Number.isSafeInteger(value.data.limit) || value.data.limit < PAGE_LIMIT_BOUNDS.min || value.data.limit > PAGE_LIMIT_BOUNDS.max ||
+        !Array.isArray(pages) || pages.length < 1 || pages.length > value.data.limit ||
+        typeof value.data.activePageId !== 'string' || !/^pg-[A-Fa-f0-9]{20}$/.test(value.data.activePageId)) return null;
     const ids = new Set();
     for (const page of pages) {
       if (!ownObject(page) || !exactKeys(page, new Set(['pageId', 'title', 'url', 'active'])) ||

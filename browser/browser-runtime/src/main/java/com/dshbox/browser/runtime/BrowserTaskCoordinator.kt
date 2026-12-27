@@ -406,14 +406,17 @@ internal class BrowserTaskCoordinator(private val runtime: BrowserTaskCoordinato
                         }
                     }
                     is BrowserEffectAdmission.Duplicate -> {
-                        val unknown = admission.phase == BrowserEffectPhase.UNKNOWN || admission.phase == BrowserEffectPhase.INTENT
-                        callback((if (unknown) unknownTaskResponse(taskError(request, context, "UNKNOWN"))
-                            else taskError(request, context, "DUPLICATE_RECEIPT"))
-                        .put("data", JSONObject().put("receiptPhase", admission.phase.wireValue)
-                            .put("terminalCode", admission.terminalCode ?: JSONObject.NULL)
-                            .put("terminalExecuted", admission.terminalExecuted ?: JSONObject.NULL)).toString())
-                    }
-                    BrowserEffectAdmission.RequestIdConflict -> callback(taskError(request, context, "REQUEST_ID_CONFLICT").toString())
+                        val uncertain = admission.hasUncertainOutcome()
+                        if (uncertain) {
+                            BrowserDiagnostics.warn(TAG, "journal_receipt_uncertain:phase=${admission.phase.wireValue}" +
+                                ":outcome=${admission.degradedTerminalCode ?: admission.terminalCode ?: "UNKNOWN"}")
+                            // The uncertain outcome carries no payload, so the response data stays
+                            // empty and the receipt details are reported through the log only.
+                            callback(taskError(request, context, "UNKNOWN").toString())
+                        } else {
+                            callback(taskError(request, context, "DUPLICATE_RECEIPT").toString())
+                        }
+                    }                    BrowserEffectAdmission.RequestIdConflict -> callback(taskError(request, context, "REQUEST_ID_CONFLICT").toString())
                     is BrowserEffectAdmission.Full -> callback(taskError(request, context, "BUSY").toString())
                     is BrowserEffectAdmission.TaskRejected -> callback(taskError(request, context, admission.code).toString())
                 }
@@ -530,6 +533,86 @@ internal class BrowserTaskCoordinator(private val runtime: BrowserTaskCoordinato
         }
     }
 
+    /**
+     * Reserves the durable intent of a session teardown. The reservation uses its own receipt table,
+     * so a full receipt backlog never keeps the session from being closed.
+     */
+    fun admitClose(
+        request: BrowserCommandRequest,
+        callback: (BrowserEffectAdmission, String) -> Unit,
+    ) {
+        dispatchIo({
+            callback(BrowserEffectAdmission.TaskRejected("JOURNAL_UNAVAILABLE"), "")
+        }) {
+            val requestDigest = runCatching {
+                check(ready)
+                requireNotNull(resources).digest(request.rawJson.toByteArray(Charsets.UTF_8))
+            }
+            val admission = requestDigest.fold(
+                onSuccess = { digest ->
+                    val boot = bootId ?: return@fold BrowserEffectAdmission.TaskRejected("JOURNAL_UNAVAILABLE")
+                    val now = runtime.elapsedRealtime()
+                    val entry = BrowserEffectJournalEntry(
+                        requestId = request.requestId,
+                        payloadHmacSha256 = digest,
+                        method = request.method.name.lowercase(),
+                        kind = BrowserEffectKind.POTENTIALLY_MUTATING,
+                        taskId = request.taskId,
+                        pageIdentity = null,
+                        deadlineElapsedMillis = request.deadlineAtElapsedMillis,
+                        bootId = boot,
+                        phase = BrowserEffectPhase.INTENT,
+                        createdElapsedMillis = now,
+                        updatedElapsedMillis = now,
+                    )
+                    runCatching {
+                        requireNotNull(resources).store.reserveCloseEffect(entry)
+                    }.getOrElse { BrowserEffectAdmission.TaskRejected("JOURNAL_UNAVAILABLE") }
+                },
+                onFailure = { BrowserEffectAdmission.TaskRejected("JOURNAL_UNAVAILABLE") },
+            )
+            val digest = requestDigest.getOrNull().orEmpty()
+            dispatchMain { callback(admission, digest) }
+        }
+    }
+
+    /** Persists the terminal outcome of a session teardown receipt. */
+    fun finishClose(
+        requestId: String,
+        digest: String,
+        responseJson: String,
+        callback: ((String) -> Unit)? = null,
+    ) {
+        dispatchIo({
+            callback?.let { it(unconfirmedCloseResponse(requestId).toString()) }
+        }) {
+            val response = runCatching { JSONObject(responseJson) }.getOrNull()
+            val executed = response?.opt("executed") as? Boolean
+            val persisted = runCatching {
+                if (ready && digest.matches(Regex("[a-f0-9]{64}"))) {
+                    requireNotNull(resources).store.finishCloseEffect(
+                        requestId = requestId,
+                        payloadHmacSha256 = digest,
+                        terminalCode = if (executed == true) CLOSE_CONFIRMED_CODE else null,
+                        executed = executed,
+                        nowElapsedMillis = runtime.elapsedRealtime(),
+                    )
+                } else false
+            }.getOrDefault(false)
+            callback?.let {
+                val delivered = if (persisted) responseJson else {
+                    BrowserDiagnostics.warn(TAG, "close_receipt_unconfirmed:requestId=$requestId")
+                    unconfirmedCloseResponse(requestId).toString()
+                }
+                dispatchMain { it(delivered) }
+            }
+        }
+    }
+
+    /** An unconfirmed close carries no payload, so the protocol data stays empty. */
+    private fun unconfirmedCloseResponse(requestId: String): JSONObject =
+        commandResponse(requestId, "UNKNOWN", null, "CLOSED")
+
     fun finishOperation(
         requestId: String,
         digest: String,
@@ -544,8 +627,9 @@ internal class BrowserTaskCoordinator(private val runtime: BrowserTaskCoordinato
                     commandResponse(requestId, "JOURNAL_UNAVAILABLE", false, "CLOSED",
                         data = JSONObject().put("cancelStage", "journal").put("reason", "JOURNAL_UNAVAILABLE"))
                 } else {
-                    commandResponse(requestId, "UNKNOWN", null, "CLOSED",
-                        data = JSONObject().put("journalOutcome", "UNCONFIRMED"))
+                    // The uncertain outcome carries no payload, so the protocol data stays empty.
+                    BrowserDiagnostics.warn(TAG, "journal_receipt_unconfirmed:requestId=$requestId:stage=dispatch_rejected")
+                    commandResponse(requestId, "UNKNOWN", null, "CLOSED")
                 }
                 callback(unavailable.toString())
             }
@@ -556,7 +640,7 @@ internal class BrowserTaskCoordinator(private val runtime: BrowserTaskCoordinato
                 JSONObject(responseJson).put("code", if (screenshotReadOnly) "DEADLINE_EXPIRED" else "UNKNOWN")
                     .put("executed", if (screenshotReadOnly) false else JSONObject.NULL)
                     .put("data", if (screenshotReadOnly) JSONObject().put("cancelStage", "pixel_read").put("reason", "DEADLINE_EXPIRED")
-                        else JSONObject().put("journalOutcome", "deadline_after_dispatch"))
+                        else JSONObject())
                     .toString()
             }.getOrElse { commandResponse(requestId, "UNKNOWN", null, "CLOSED").toString() }
             else responseJson
@@ -585,9 +669,12 @@ internal class BrowserTaskCoordinator(private val runtime: BrowserTaskCoordinato
                     source.put("code", if (screenshotReadOnly) "JOURNAL_UNAVAILABLE" else "UNKNOWN")
                         .put("executed", if (screenshotReadOnly) false else JSONObject.NULL)
                     source.put("data", if (screenshotReadOnly) JSONObject().put("cancelStage", "journal").put("reason", "JOURNAL_UNAVAILABLE")
-                        else JSONObject().put("journalOutcome", "UNCONFIRMED"))
+                        else JSONObject())
                     source.toString()
                 }.getOrElse { commandResponse(requestId, "UNKNOWN", null, "CLOSED").toString() }
+                if (!persisted && !screenshotReadOnly) {
+                    BrowserDiagnostics.warn(TAG, "journal_receipt_unconfirmed:requestId=$requestId:stage=persist_failed")
+                }
                 dispatchMain { it(deliver) }
             }
         }
@@ -784,6 +871,7 @@ internal class BrowserTaskCoordinator(private val runtime: BrowserTaskCoordinato
     }
 
     companion object {
+        private const val TAG = "BrowserTaskCoordinator"
         private const val RECOVERY_CHALLENGE_TTL_MILLIS = 30_000L
         private const val MAX_PENDING_RECOVERY_CHALLENGES = 20
 

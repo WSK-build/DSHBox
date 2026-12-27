@@ -242,6 +242,38 @@ class BrowserRequestValidatorTest {
         assertFalse(valid("selection", """{"action":"task_receipt",$badReceipt}""", session = 4L))
     }
 
+    @Test fun renderingReadsAcceptOnlyTheOperationAndWritesExactlyOneKey() {
+        assertTrue(valid("debug", """{"action":"rendering","operation":"get"}""", session = 4L, control = 9L, owner = "ai"))
+        assertTrue(valid("debug", """{"action":"rendering","operation":"set","key":"userAgentMode","value":"desktop","expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+        assertTrue(valid("debug", """{"action":"rendering","operation":"set","key":"layoutWidthMode","value":"wide","expectedRevision":12}""", session = 4L, control = 9L, owner = "ai"))
+        assertTrue(valid("debug", """{"action":"rendering","operation":"set","key":"overviewMode","value":true,"expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+        assertTrue(valid("debug", """{"action":"rendering","operation":"set","key":"textScalePercent","value":150,"expectedRevision":3}""", session = 4L, control = 9L, owner = "ai"))
+    }
+
+    @Test fun renderingReadsRejectWriteFieldsAndUnknownOperations() {
+        assertFalse(valid("debug", """{"action":"rendering","operation":"get","key":"overviewMode"}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"get","expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"get","value":true}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"reset"}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering"}""", session = 4L, control = 9L, owner = "ai"))
+    }
+
+    @Test fun renderingWritesRequireABoundedRevisionAndOneValidKeyValue() {
+        val base = """"action":"rendering","operation":"set","key":"overviewMode","value":true"""
+        assertFalse(valid("debug", """{$base}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{$base,"expectedRevision":-1}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{$base,"expectedRevision":"0"}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{$base,"expectedRevision":9007199254740992}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{$base,"expectedRevision":0,"extra":true}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"set","key":"revision","value":1,"expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"set","key":"overviewMode","value":"true","expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"set","key":"userAgentMode","value":"tablet","expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"set","key":"layoutWidthMode","value":"narrow","expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"set","key":"textScalePercent","value":49,"expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"set","key":"textScalePercent","value":201,"expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+        assertFalse(valid("debug", """{"action":"rendering","operation":"set","key":"textScalePercent","value":"150","expectedRevision":0}""", session = 4L, control = 9L, owner = "ai"))
+    }
+
     private fun valid(method: String, argsJson: String, session: Long? = null, control: Long? = null, owner: String? = null): Boolean {
         val request = JSONObject()
             .put("version", 1)

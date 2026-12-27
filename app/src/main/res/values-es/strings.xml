@@ -416,9 +416,9 @@
     <string name="home_metrics_memory">Memoria</string>
     <string name="home_metrics_storage">Almacenamiento</string>
     <string name="home_update_highlights_title">Novedades de la versión (v%1$s)</string>
-    <string name="home_update_highlights_added">Añadido:\n1. Exportación e importación de todo el espacio de trabajo (root/projects) con un toque: exportar al área compartida projects-backup e importar en modo sobrescribir o fusionar.</string>
-    <string name="home_update_highlights_fixed">Corregido:\n1. Corregido el crecimiento continuo del registro de credenciales tras actualizar DSH a 0.3.0-rc.x, que provocaba cierres y reinicios repetidos.</string>
-    <string name="home_update_highlights_improved">Mejorado:\n1. Un fallo al cambiar de capa ya no se notifica como fallo del índice de paquetes, y el registro de instalación del entorno puede verse y exportarse desde Diagnóstico.</string>
+    <string name="home_update_highlights_added">Añadido:\n1. Las nuevas sesiones de IA usan por defecto la vista de escritorio (UA de escritorio + diseño ancho + ajuste a página), que puede desactivarse en «Visualización de página»; los ajustes del usuario se aplican tras tomar el control o al reciclar la sesión por inactividad.</string>
+    <string name="home_update_highlights_fixed">Corregido:\n1. Corregido que los clics en enlaces y las ventanas emergentes/nuevas no respondieran; límite de pestañas ampliado a 32 y las WebView de pestañas en segundo plano se reciclan y restauran bajo demanda.\n2. Corregido que el navegador devolviera BUSY y no pudiera operar tras agotarse la capacidad de recibos/solicitudes de tareas.\n3. Corregido que el interruptor «Automatización del navegador DSH» de Cordis no se pudiera cambiar.\n4. Corregido que «Ajustar a la página» no funcionara en algunos sitios ni se aplicara al activar/desactivar y actualizar.\n5. Corregido el autoplay silenciado de vídeos web y que las teclas de volumen no controlaran el volumen multimedia en el navegador.</string>
+    <string name="home_update_highlights_improved">Mejorado:\n1. «Activar depuración avanzada» está activado por defecto.</string>
     <string name="home_update_highlights_feedback">Enviar comentarios</string>
     <string name="home_update_highlights_close">Cerrar</string>
     <string name="settings_update_highlights">Tarjeta de novedades de la versión</string>

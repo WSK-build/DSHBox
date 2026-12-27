@@ -214,6 +214,7 @@ class BrowserCommandService : Service() {
     }
 
     private fun route(request: BrowserCommandRequest, entry: BrowserRequestLedger.Entry<Messenger>) {
+        applyAiSessionRenderingPreset(request)
         if (request.method == BrowserCommandMethod.CONTROL) {
             if (SystemClock.elapsedRealtime() >= request.deadlineAtElapsedMillis) {
                 val snapshot = currentSessionSnapshot()
@@ -274,29 +275,72 @@ class BrowserCommandService : Service() {
         BrowserCommandGatewayRegistry.current() ?: BrowserSessionGatewayRegistry.current()
 
     /**
+     * True for a session gateway whose lifecycle already ended. Such a gateway answers every
+     * request with CLOSED, so it must not be used to serve a new command.
+     */
+    private fun isEndedSessionGateway(gateway: BrowserCommandGateway): Boolean {
+        if (gateway !is BrowserSessionGateway) return false
+        return gateway.lifecycleController.snapshot().lifecycle !=
+            com.dshbox.browser.api.BrowserLifecycle.ACTIVE
+    }
+
+    /**
+     * Applies the AI desktop preset to a running AI session that receives a real browser
+     * operation. A request the session would reject never changes the session's shape, and the
+     * preset is decided once for the session, so a session the AI already customized keeps its
+     * own shape.
+     */
+    private fun applyAiSessionRenderingPreset(request: BrowserCommandRequest) {
+        val gateway = BrowserSessionGatewayRegistry.current() ?: return
+        val snapshot = gateway.lifecycleController.snapshot()
+        val preferences = BrowserRuntimeSettings.preferences(this)
+        val automationEnabled = preferences.getBoolean(
+            BrowserRuntimeSettings.KEY_AI_ENABLED, BrowserRuntimeSettings.DEFAULT_AI_ENABLED)
+        if (!BrowserAiRenderingGate.shouldApplyAiPreset(
+                method = request.method,
+                args = request.args,
+                requestSessionGeneration = request.sessionGeneration,
+                requestControlGeneration = request.controlGeneration,
+                requestOwner = request.owner,
+                deadlineAtElapsedMillis = request.deadlineAtElapsedMillis,
+                nowElapsedMillis = SystemClock.elapsedRealtime(),
+                automationEnabled = automationEnabled,
+                snapshot = snapshot,
+            )
+        ) return
+        gateway.enterAiDesktopRenderingPreset()
+    }
+
+    /**
      * Starts (or reuses) the background session and loads the requested URL without bringing any
      * activity to the foreground. Returns false if the session could not be created.
      */
     private fun startBackgroundSession(url: String?): Boolean {
         val existing = BrowserSessionGatewayRegistry.current()
-        val gateway = existing ?: BrowserSessionFactory.createOrReuse(this) ?: return false
+        val gateway = BrowserSessionFactory.createOrReuse(this) ?: return false
+        val created = gateway !== existing
         return try {
+            // The AI desktop preset is applied before the first surface exists, so the first
+            // load already uses the desktop + wide layout shape.
+            gateway.enterAiDesktopRenderingPreset()
             gateway.open(BrowserOwner.AI)
             if (!url.isNullOrBlank()) gateway.loadUrl(url)
             true
         } catch (_: RuntimeException) {
             // Roll back a session this call created so no half-open live session remains.
-            if (existing == null) runCatching { gateway.close() }
+            if (created) runCatching { gateway.close() }
             false
         }
     }
 
     private fun handleOpen(request: BrowserCommandRequest, entry: BrowserRequestLedger.Entry<Messenger>) {
         val gateway = activeGateway()
-        if (gateway != null) {
+        if (gateway != null && !isEndedSessionGateway(gateway)) {
             gateway.execute(request.rawJson) { complete(entry, it) }
             return
         }
+        // An ended session gateway cannot serve the request: the cold-open path below builds a
+        // fresh session instead of answering with CLOSED.
         if (openingRequestId != null) {
             complete(entry, commandResponse(request.requestId, "BUSY", false, "CLOSED").toString())
             return

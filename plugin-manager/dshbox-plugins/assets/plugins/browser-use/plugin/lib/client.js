@@ -42,6 +42,7 @@ const SCREENSHOT_FAILURE_STAGES = Object.freeze({
   RESTORE_FAILED: 'surface_attach',
 })
 const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024
+const PAGE_LIMIT_BOUNDS = { min: 1, max: 64 }
 const METHOD_BUDGET_MS = {
   status: 5000,
   open: 20000,
@@ -1711,8 +1712,10 @@ function safeResponse(stdout, requestId, method = '', action = '', args = {}) {
 }
 
 function validPageData(data) {
+  // The runtime reports its own tab ceiling in data.limit; the plugin only bounds it.
   if (!data || Object.keys(data).sort().join(',') !== 'activePageId,limit,pages' ||
-      !Array.isArray(data.pages) || data.pages.length < 1 || data.pages.length > 4 || data.limit !== 4 ||
+      !Number.isSafeInteger(data.limit) || data.limit < PAGE_LIMIT_BOUNDS.min || data.limit > PAGE_LIMIT_BOUNDS.max ||
+      !Array.isArray(data.pages) || data.pages.length < 1 || data.pages.length > data.limit ||
       typeof data.activePageId !== 'string' || !/^pg-[A-Fa-f0-9]{20}$/.test(data.activePageId)) return false
   const ids = new Set()
   let activeCount = 0

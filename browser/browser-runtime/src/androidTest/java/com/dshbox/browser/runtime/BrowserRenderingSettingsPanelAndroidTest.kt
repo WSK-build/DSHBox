@@ -51,6 +51,7 @@ class BrowserRenderingSettingsPanelAndroidTest {
         assertEquals(listOf("default"), state.agentChecked)
         assertEquals(listOf("device"), state.layoutChecked)
         assertFalse(state.overviewChecked)
+        assertTrue(state.aiDesktopDefaultChecked)
         assertEquals(50, state.progress)
         assertTrue(requests.isEmpty())
         val trackedSelection = onMainValue {
@@ -62,6 +63,44 @@ class BrowserRenderingSettingsPanelAndroidTest {
             )
         }
         assertEquals(listOf(true, true), trackedSelection)
+    }
+
+    @Test
+    fun theAiSessionPresetSwitchShowsTheStoredChoiceAndReportsItsChange() {
+        val reported = mutableListOf<Boolean>()
+        val body = newBody()
+        onMain {
+            BrowserRenderingSettingsPanel.addTo(body, context, 0, BrowserRenderingSettings(),
+                aiDesktopDefaultEnabled = false,
+                onAiDesktopDefaultChange = { enabled -> reported += enabled },
+            ) { _, _ -> }
+            layout(body)
+        }
+
+        assertFalse(readState(body).aiDesktopDefaultChecked)
+
+        onMain { aiDesktopDefaultBox(body).performClick() }
+
+        assertEquals(listOf(true), reported)
+        assertTrue(readState(body).aiDesktopDefaultChecked)
+    }
+
+    @Test
+    fun theAiSessionPresetSwitchIsIndependentOfThePageSettings() {
+        val requests = mutableListOf<Pair<String, Any>>()
+        val reported = mutableListOf<Boolean>()
+        val body = newBody()
+        onMain {
+            BrowserRenderingSettingsPanel.addTo(body, context, 0, BrowserRenderingSettings(),
+                aiDesktopDefaultEnabled = true,
+                onAiDesktopDefaultChange = { enabled -> reported += enabled },
+            ) { key, value -> requests += key to value }
+            layout(body)
+            aiDesktopDefaultBox(body).performClick()
+        }
+
+        assertEquals(listOf(false), reported)
+        assertTrue(requests.isEmpty())
     }
 
     @Test
@@ -216,6 +255,7 @@ class BrowserRenderingSettingsPanelAndroidTest {
         val agentChecked: List<String>,
         val layoutChecked: List<String>,
         val overviewChecked: Boolean,
+        val aiDesktopDefaultChecked: Boolean,
         val progress: Int,
     )
 
@@ -224,7 +264,7 @@ class BrowserRenderingSettingsPanelAndroidTest {
     private fun render(root: FrameLayout, settings: BrowserRenderingSettings, change: (String, Any) -> Unit) {
         root.removeAllViews()
         val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        BrowserRenderingSettingsPanel.addTo(body, context, 0, settings, change)
+        BrowserRenderingSettingsPanel.addTo(body, context, 0, settings, change = change)
         root.addView(body)
         layout(root)
     }
@@ -246,6 +286,7 @@ class BrowserRenderingSettingsPanelAndroidTest {
             agentChecked = checkedTags(agent),
             layoutChecked = checkedTags(layoutGroup),
             overviewChecked = overviewBox(body).isChecked,
+            aiDesktopDefaultChecked = aiDesktopDefaultBox(body).isChecked,
             progress = textScaleBar(body).progress,
         )
     }
@@ -278,7 +319,13 @@ class BrowserRenderingSettingsPanelAndroidTest {
 
     private fun agentGroup(holder: ViewGroup): RadioGroup = radioGroups(holder)[0]
 
-    private fun overviewBox(holder: ViewGroup): CheckBox = children(holder).filterIsInstance<CheckBox>().single()
+    private fun overviewBox(holder: ViewGroup): CheckBox =
+        children(holder).filterIsInstance<CheckBox>()
+            .first { it.tag == BrowserRenderingSettingsPanel.TAG_OVERVIEW }
+
+    private fun aiDesktopDefaultBox(holder: ViewGroup): CheckBox =
+        children(holder).filterIsInstance<CheckBox>()
+            .first { it.tag == BrowserRenderingSettingsPanel.TAG_AI_DESKTOP_DEFAULT }
 
     private fun textScaleBar(holder: ViewGroup): SeekBar = children(holder).filterIsInstance<SeekBar>().single()
 

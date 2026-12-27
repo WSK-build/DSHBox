@@ -23,11 +23,19 @@ internal class BrowserSessionGateway(
     private val context: Context,
     val host: BrowserSessionHost,
     private val pageFactory: BrowserPageFactory,
+    private val renderingPolicy: BrowserSessionRenderingPolicy,
 ) : BrowserCommandGateway {
     private val appContext: Context = context.applicationContext ?: context
     private val mainHandler = Handler(Looper.getMainLooper())
     private val actionGate = BrowserActionGate(android.os.SystemClock::elapsedRealtime)
     private val pageManager = BrowserPageManager<WebView>()
+    private val pageProtection = BrowserPageProtection()
+    // The memory class is constant for the process, so the live-surface budget is resolved once.
+    private val pageController = BrowserPageSetController(
+        pageManager,
+        pageProtection,
+        BrowserLiveCapacity.forContext(appContext),
+    )
     private val pageStateTracker = BrowserPageStateTracker<WebView>()
     private val selectionStore = BrowserSelectionStore(
         appContext.filesDir,
@@ -62,6 +70,10 @@ internal class BrowserSessionGateway(
         publishStatus(host.lifecycleController.snapshot())
     }.also { it.start() }
 
+    init {
+        bindPageHost()
+    }
+
     val lifecycleController: BrowserLifecycleController get() = host.lifecycleController
 
     /** Constructs (once) and returns the shared executor so an adopting activity reuses it. */
@@ -70,6 +82,12 @@ internal class BrowserSessionGateway(
     fun executorOrNull(): BrowserCommandExecutor? = executor
 
     fun pageManagerOrNull(): BrowserPageManager<WebView> = pageManager
+
+    /** The shared page-set controller: tab list, live-surface budget, eviction and restore. */
+    fun pageControllerOrNull(): BrowserPageSetController<WebView> = pageController
+
+    /** The shared protection aggregator: a protected tab never loses its surface. */
+    fun pageProtectionOrNull(): BrowserPageProtection = pageProtection
 
     /** Shared upload grant state; an adopting activity must use this instance, not a new one. */
     fun uploadGrantStoreOrNull(): BrowserUploadGrantStore = uploadGrantStore
@@ -93,6 +111,108 @@ internal class BrowserSessionGateway(
     }
 
     fun advancedControllerOrNull(): BrowserAdvancedController? { executor(); return advancedController }
+
+    /**
+     * Releases the page-level resources of a surface the window destroys itself. A surface that
+     * belongs to this session was created by this session's factory, so the window must not keep
+     * its script handlers alive after the WebView is gone.
+     */
+    fun releasePageSurface(view: WebView) {
+        pageFactory.release(view)
+    }
+
+    /** The rendering settings that currently apply to this session's pages. */
+    fun effectiveRenderingSettings(): BrowserRenderingSettings = renderingPolicy.effective()
+
+    /** True while the session keeps its own rendering override on top of the user baseline. */
+    fun hasRenderingOverride(): Boolean = renderingPolicy.hasOverride()
+
+    /**
+     * Applies the AI desktop preset (desktop user agent, wide layout, whole-page fit) to this
+     * session. The user switch decides whether an AI session starts with the preset at all, and
+     * that decision is taken once per session: switching the switch later never changes the
+     * shape of the session that is already running. An override the AI already customized is
+     * never reset, and the user's own settings stay untouched. Safe to call before the first
+     * surface exists.
+     */
+    fun enterAiDesktopRenderingPreset() {
+        if (renderingPolicy.isAiPresetEvaluated()) return
+        val enabled = BrowserRenderingPreferences.readAiDesktopDefault(
+            BrowserRuntimeSettings.preferences(appContext))
+        val applied = renderingPolicy.evaluateAiDesktopPreset(enabled) ?: return
+        applyRenderingToAllPages(applied)
+    }
+
+    /**
+     * Applies one rendering snapshot to every live page of this session. An evicted tab owns no
+     * surface; the page factory applies the effective settings again when it is restored.
+     */
+    fun applyRenderingSettings(settings: BrowserRenderingSettings) {
+        assertMainThread()
+        val applied = mutableSetOf<WebView>()
+        pageManager.all.forEach { page ->
+            page.content?.let { surface ->
+                applied += surface
+                runCatching { pageFactory.applyRendering(surface, settings) }
+            }
+        }
+        // The session's own surface is covered by the page set, but it may not be listed there
+        // before the session was opened for the first time.
+        host.surfaceOrNull()?.takeIf { it !in applied }?.let { surface ->
+            runCatching { pageFactory.applyRendering(surface, settings) }
+        }
+        executor?.onRenderingSettingsChanged()
+        uiHost?.onRenderingPolicyChanged()
+    }
+
+    private fun applyRenderingToAllPages(settings: BrowserRenderingSettings) =
+        applyRenderingSettings(settings)
+
+    /**
+     * Applies a rendering snapshot to one surface of this session. The window uses it so a
+     * session-owned page keeps the session factory as its single rendering owner.
+     */
+    fun applyRenderingToSurface(view: WebView, settings: BrowserRenderingSettings) {
+        assertMainThread()
+        runCatching { pageFactory.applyRendering(view, settings) }
+    }
+
+    /**
+     * Reloads a surface of this session so that the viewport normalization of the current shape
+     * applies. Returns true when the surface was navigated, false when it still needs a reload.
+     */
+    fun reloadSurface(view: WebView): Boolean {
+        assertMainThread()
+        return pageFactory.reload(view)
+    }
+
+    /**
+     * Records that a new document started on a session surface so the session factory clears
+     * any pending forced navigation for that surface.
+     */
+    fun onDocumentStarted(view: WebView) {
+        pageFactory.onDocumentStarted(view)
+    }
+
+    /**
+     * Runs a rendering command against this session's policy. The AI writes the session policy
+     * only; the user's long-term settings are never changed by a tool call.
+     */
+    fun executeRenderingCommand(args: JSONObject, authorized: () -> Boolean): JSONObject =
+        BrowserRenderingCommand(
+            read = { renderingPolicy.effective() },
+            write = { renderingPolicy.writeAi(it) },
+            apply = { applyRenderingToAllPages(it) },
+        ).execute(args, authorized)
+
+    /**
+     * Stores a rendering snapshot the user changed while this session is running. The session
+     * override keeps the whole effective snapshot, so the AI's other fields survive the change.
+     */
+    fun writeUserRenderingSettings(settings: BrowserRenderingSettings): Boolean {
+        assertMainThread()
+        return renderingPolicy.writeAi(settings)
+    }
 
     internal fun controlApprovalHost(): BrowserControlApprovalCoordinator.Host =
         object : BrowserControlApprovalCoordinator.Host {
@@ -130,6 +250,119 @@ internal class BrowserSessionGateway(
 
     fun setUiHost(host: BrowserSessionUiHost?) {
         uiHost = host
+    }
+
+    /**
+     * Binds the session-side page host. The mounted window activates tabs through the UI host, so
+     * the background session and the window share one page set and one capacity budget.
+     */
+    private fun bindPageHost() {
+        pageController.refreshProtectionSignals = { refreshPageProtection() }
+        pageController.bindHost(object : BrowserPageSetController.Host<WebView> {
+            override fun createSurface(): WebView = pageFactory.create()
+
+            override fun installSurface(surface: WebView) {
+                // A mounted window owns the page-level chrome and dialog handling; the session
+                // owns them while no window is mounted.
+                val mounted = uiHost
+                if (mounted != null) {
+                    mounted.installMountedCallbacks(surface)
+                } else {
+                    installSessionCallbacks(surface)
+                }
+                executor?.attachActionGate(surface)
+            }
+
+            override fun prepareSurface(surface: WebView): Boolean = host.setActiveSurface(surface)
+
+            override fun releaseSurface(surface: WebView, pageId: String) {
+                // Drop every page-level binding of the reclaimed surface, but never end the
+                // session: the tab keeps its metadata and can be restored later.
+                pageStateTracker.remove(surface)
+                dismissPendingDialogs(surface, pageId.takeIf { it.isNotBlank() })
+                if (pageId.isNotBlank()) {
+                    executor?.invalidatePageBrowserEvents(pageId)
+                    pageProtection.clear(pageId)
+                }
+                BrowserVisualScript.remove(surface)
+                pageFactory.release(surface)
+                runCatching { surface.stopLoading() }
+                runCatching { surface.webChromeClient = null }
+                runCatching { surface.webViewClient = android.webkit.WebViewClient() }
+                uiHost?.releasePageSurface(surface, pageId)
+                runCatching { (surface.parent as? android.view.ViewGroup)?.removeView(surface) }
+                runCatching { surface.destroy() }
+            }
+
+            override fun activateTab(pageId: String, restoredUrl: String?): Boolean {
+                val mounted = uiHost?.activatePage(pageId, restoredUrl) ?: false
+                if (mounted) {
+                    // The window already performed the full activation, including the identity
+                    // refresh; only the manager's active pointer still has to follow.
+                    pageManager.switchTo(pageId)
+                    return true
+                }
+                // Without a mounted window the session tracks the active tab itself.
+                val page = pageManager.page(pageId) ?: return false
+                val surface = page.content ?: return false
+                if (!host.setActiveSurface(surface)) return false
+                pageManager.switchTo(pageId)
+                refreshActivePageIdentity(surface, restoredUrl)
+                return true
+            }
+
+            override fun loadInitialUrl(surface: WebView, url: String?) {
+                pageStateTracker.begin(surface, url ?: "about:blank")
+                if (url != null) surface.loadUrl(url) else surface.loadUrl("about:blank")
+            }
+
+            override fun loadRestoredUrl(surface: WebView, url: String) {
+                // A restored tab is a fresh document: the old identity and node references are
+                // invalid, so the document generation advances before the reload.
+                pageStateTracker.begin(surface, url)
+                executor?.onDocumentStarted()
+                advancedController?.onPageChanged(url)
+                surface.loadUrl(url)
+            }
+        })
+    }
+
+    /** Reports a page-set failure to the user through the mounted window. */
+    private fun reportPageFailure(failure: BrowserPageFailure) {
+        val res = when (failure) {
+            BrowserPageFailure.PAGE_LIMIT -> R.string.browser_pages_limit
+            BrowserPageFailure.CAPACITY_BUSY -> R.string.browser_pages_busy
+            BrowserPageFailure.PAGE_ERROR -> R.string.browser_page_error
+        }
+        uiHost?.onPageFailure(res)
+    }
+
+    /**
+     * Recomputes the protection signals before an eviction decision. A tab with a pending
+     * dialog, an upload grant, an event subscription or an active capture keeps its surface.
+     */
+    fun refreshPageProtection() {
+        val dialogPageIds = pendingDialogDismissals.keys.mapNotNull { view ->
+            pageManager.all.firstOrNull { it.content === view }?.id
+        }.toSet()
+        val capturePageId = host.surfaceOrNull()?.let { view ->
+            pageManager.all.firstOrNull { it.content === view }?.id
+        }
+        // Every live event subscription protects its page, over all event kinds.
+        val subscribedPageIds = runCatching { executor?.eventSubscribedPageIds() }.getOrNull().orEmpty()
+        val observedPageIds = runCatching { executor?.observedPageIds() }.getOrNull().orEmpty()
+        pageController.refreshProtection(
+            pendingDialogPageIds = dialogPageIds,
+            capturePageId = capturePageId,
+            probe = object : BrowserPageProtectionProbe {
+                override fun hasEventSubscription(pageId: String): Boolean = pageId in subscribedPageIds
+
+                override fun isObserved(pageId: String): Boolean = pageId in observedPageIds
+
+                override fun hasUploadBinding(pageId: String): Boolean =
+                    uploadGrantStore.grantsForPage(pageId).isNotEmpty()
+            },
+        )
     }
 
     /** Opens the session on the main thread and creates the initial page in the shared page set. */
@@ -260,6 +493,9 @@ internal class BrowserSessionGateway(
                 // A new document invalidates any pending JS dialog so page JS cannot stay blocked.
                 dismissPendingDialogs(target)
                 pageStateTracker.pageStarted(target, url, target.url)
+                // The new document starts with the currently registered scripts, so a viewport
+                // script that joined after the previous document needs no forced navigation.
+                pageFactory.onDocumentStarted(target)
                 // Only the active page may advance the global executor document generation or the
                 // shared CDP/advanced identity; a background page finishing navigation must not
                 // invalidate the active page's references or action gate.
@@ -308,7 +544,8 @@ internal class BrowserSessionGateway(
         // Every page that a window may have touched carries activity-bound listeners; restore all
         // of them to session-owned callbacks (including a real download listener, never null).
         pageManager.all.forEach { page ->
-            val view = page.content
+            // An evicted tab owns no surface; its callbacks are installed again on restore.
+            val view = page.content ?: return@forEach
             runCatching { view.webChromeClient = null }
             runCatching { view.setOnTouchListener(null) }
             installSessionCallbacks(view)
@@ -322,18 +559,16 @@ internal class BrowserSessionGateway(
         val page = pageManager.all.firstOrNull { it.content === target }
         if (page == null) {
             runCatching { (target.parent as? android.view.ViewGroup)?.removeView(target) }
+            pageFactory.release(target)
             runCatching { target.destroy() }
             return true
         }
         if (pageManager.size > 1) {
-            val removed = BrowserPageTransactions.close(pageManager, page.id) { host.setActiveSurface(it) }
-            if (removed != null) {
-                pageStateTracker.remove(target)
-                dismissPendingDialogs(target, page.id)
-                executor?.invalidatePageBrowserEvents(page.id)
-                runCatching { (target.parent as? android.view.ViewGroup)?.removeView(target) }
-                runCatching { target.destroy() }
-                if (removed.wasActive) refreshActivePageIdentity(removed.result.active.content)
+            // The controller removes the dead tab and restores an evicted successor when the
+            // dead tab was the active one.
+            val outcome = pageController.close(page.id)
+            if (outcome.executed) {
+                uiHost?.onPagesChanged()
                 publishStatus(host.lifecycleController.snapshot())
                 return true
             }
@@ -405,8 +640,10 @@ internal class BrowserSessionGateway(
      */
     /**
      * Shared new-window handler for both the session chrome client and the mounted activity chrome.
-     * The active parent page and manager active pointer never change; only an expected AI window or
-     * a real human gesture opens a child from the application-context factory.
+     *
+     * A human-owned window with a real user gesture opens a real new tab and shows it right away.
+     * An expected AI window stays in the background: the parent page keeps the foreground and the
+     * manager's active pointer, so the AI never loses the page it is working on.
      *
      * JS auto-open is enabled in BrowserPageFactory so a gesture-less `window.open()` reaches this
      * callback; it is still strictly rejected unless it matches an active AI session with a one-use
@@ -420,7 +657,10 @@ internal class BrowserSessionGateway(
         assertMainThread()
         val parent = target ?: return false
         val message = resultMsg ?: return false
-        if (pageManager.size >= BrowserPageManager.MAX_PAGES) return false
+        if (pageManager.size >= BrowserPageManager.MAX_PAGES) {
+            reportPageFailure(BrowserPageFailure.PAGE_LIMIT)
+            return false
+        }
         val parentPage = pageManager.all.firstOrNull { it.content === parent } ?: return false
         val snapshot = host.lifecycleController.snapshot()
         if (snapshot.lifecycle != com.dshbox.browser.api.BrowserLifecycle.ACTIVE) return false
@@ -446,41 +686,77 @@ internal class BrowserSessionGateway(
             sessionActive = snapshot.lifecycle == com.dshbox.browser.api.BrowserLifecycle.ACTIVE,
         )
         if (decision == BrowserPopupDecision.REJECT) return false
-        val child = runCatching { pageFactory.create() }.getOrNull() ?: return false
+        // A background popup still needs its own live surface; reclaim one when the budget is full.
+        if (!pageController.makeRoom(keepPageId = parentPage.id)) {
+            reportPageFailure(BrowserPageFailure.CAPACITY_BUSY)
+            return false
+        }
+        val child = runCatching { pageFactory.create() }.getOrNull() ?: run {
+            reportPageFailure(BrowserPageFailure.PAGE_ERROR)
+            return false
+        }
         if (runCatching { installSessionCallbacks(child) }.isFailure) {
+            pageFactory.release(child)
             runCatching { child.destroy() }
+            reportPageFailure(BrowserPageFailure.PAGE_ERROR)
             return false
         }
-        val page = pageManager.add(child) ?: run {
+        // A human gesture opens a visible tab; an AI popup joins the tab list in the background.
+        val background = decision == BrowserPopupDecision.AI_EXPECTED
+        val page = pageManager.add(child, activate = !background) ?: run {
+            pageFactory.release(child)
             runCatching { child.destroy() }
+            reportPageFailure(BrowserPageFailure.PAGE_LIMIT)
             return false
         }
+        uiHost?.onPagesChanged()
         var transportRef: WebView.WebViewTransport? = null
         fun rollback() {
             // Clear the transport first so a queued WebViewTransport message never reads a
             // destroyed child after this rollback.
             runCatching { transportRef?.webView = null }
             pageManager.close(page.id)
+            uiHost?.onPagesChanged()
             pageStateTracker.remove(child)
+            // The window must drop its own page-level state for the child before it is destroyed,
+            // so no upload activation or page state of the window survives the rollback.
+            runCatching { uiHost?.releasePageSurface(child, page.id) }
+            pageFactory.release(child)
             runCatching { child.destroy() }
+            if (!background) {
+                // The parent must be visible again after a failed human new-window: the window UI,
+                // the host surface and the manager pointer all return to it.
+                parentPage.content?.let { surface ->
+                    pageManager.switchTo(parentPage.id)
+                    if (uiHost != null) {
+                        runCatching { uiHost?.activatePage(parentPage.id, null) }
+                    } else {
+                        runCatching { host.setActiveSurface(surface) }
+                        refreshActivePageIdentity(surface)
+                    }
+                }
+            }
         }
-        // Never steal the active parent surface or manager active pointer for a popup.
-        pageManager.switchTo(parentPage.id)
+        // Never steal the active parent surface or manager active pointer for a background popup.
+        if (background) pageManager.switchTo(parentPage.id)
         // While a window is mounted, hand the child the activity's callbacks (creation stays
         // session-owned/app-context; detach restores session callbacks over all pages).
         uiHost?.let { host ->
             if (runCatching { host.installMountedCallbacks(child) }.isFailure) {
                 rollback()
+                reportPageFailure(BrowserPageFailure.PAGE_ERROR)
                 return false
             }
         }
         if (runCatching { executor?.attachActionGate(child) }.isFailure) {
             rollback()
+            reportPageFailure(BrowserPageFailure.PAGE_ERROR)
             return false
         }
         val transport = message.obj as? WebView.WebViewTransport
         if (transport == null) {
             rollback()
+            reportPageFailure(BrowserPageFailure.PAGE_ERROR)
             return false
         }
         transportRef = transport
@@ -490,11 +766,12 @@ internal class BrowserSessionGateway(
             }.isFailure
         ) {
             rollback()
+            reportPageFailure(BrowserPageFailure.PAGE_ERROR)
             return false
         }
         // Revalidate the live AI authorization before showing the window: a cancelled/retaken
         // session, disabled automation, expired claim or switched parent must not receive a window.
-        if (decision == BrowserPopupDecision.AI_EXPECTED) {
+        if (background) {
             val now = host.lifecycleController.snapshot()
             val automationNow = BrowserRuntimeSettings.preferences(appContext)
                 .getBoolean(BrowserRuntimeSettings.KEY_AI_ENABLED, BrowserRuntimeSettings.DEFAULT_AI_ENABLED)
@@ -507,15 +784,39 @@ internal class BrowserSessionGateway(
                 rollback()
                 return false
             }
+        } else {
+            // A human new window becomes the visible tab before the transport is committed, so the
+            // user sees the new page immediately. With a mounted window the window owns the
+            // activation: a refusal must roll the whole new tab back.
+            val mounted = uiHost
+            if (mounted != null) {
+                if (!mounted.activatePage(page.id)) {
+                    rollback()
+                    reportPageFailure(BrowserPageFailure.PAGE_ERROR)
+                    return false
+                }
+                pageManager.switchTo(page.id)
+            } else {
+                // Without a mounted window the session tracks the active tab itself and the
+                // window adopts it later.
+                if (!host.setActiveSurface(child)) {
+                    rollback()
+                    reportPageFailure(BrowserPageFailure.PAGE_ERROR)
+                    return false
+                }
+                pageManager.switchTo(page.id)
+                refreshActivePageIdentity(child)
+            }
         }
         // Commit the window, then require the event to be announced. A new window that cannot be
         // published (claim expired/revoked, identity changed) is not accepted: roll it back so the
         // AI never sees an eventless window, and a failed send never leaves a false success event.
         if (runCatching { message.sendToTarget() }.isFailure) {
             rollback()
+            reportPageFailure(BrowserPageFailure.PAGE_ERROR)
             return false
         }
-        if (decision == BrowserPopupDecision.AI_EXPECTED) {
+        if (background) {
             val published = runCatching {
                 executor?.publishBrowserEvent("new_window", parentPage.id, JSONObject().put("newPageId", page.id))
             }.getOrNull()
@@ -559,6 +860,8 @@ internal class BrowserSessionGateway(
     fun close(reason: BrowserCloseReason = BrowserCloseReason.AI_CLOSE): BrowserSnapshot {
         assertMainThread()
         if (lifecycleController.snapshot().lifecycle == com.dshbox.browser.api.BrowserLifecycle.CLOSED) {
+            // The session is already gone, so its rendering override is gone with it.
+            renderingPolicy.discard()
             return lifecycleController.snapshot()
         }
         val closingUiHost = uiHost
@@ -591,9 +894,19 @@ internal class BrowserSessionGateway(
         runCatching { taskFeedbackStore.close() }
         // Destroy each page once; the host owns (and destroys) its current surface.
         val currentSurface = host.surfaceOrNull()
-        pageManager.all.filter { it.content !== currentSurface }
-            .forEach { runCatching { it.content.destroy() } }
+        pageManager.all.mapNotNull { it.content }
+            .filter { it !== currentSurface }
+            .forEach {
+                pageFactory.release(it)
+                runCatching { it.destroy() }
+            }
+        // The current surface outlives the page set for a moment: the host destroys it with the
+        // session, so its script is only released here.
+        currentSurface?.let { pageFactory.release(it) }
         pageManager.clear()
+        // The session ends here, so its rendering override ends with it. The next session starts
+        // from the user's own settings again.
+        renderingPolicy.discard()
         val snapshot = host.close(reason)
         BrowserSessionGatewayRegistry.clear(this)
         BrowserSessionHostRegistry.clear(host)
@@ -627,7 +940,7 @@ internal class BrowserSessionGateway(
         val controller = BrowserAdvancedController(
             context = appContext,
             debugEnabled = BrowserRuntimeSettings.preferences(appContext)
-                .getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false),
+                .isAdvancedDebugEnabled(),
             networkMutationEnabled = BrowserRuntimeSettings.preferences(appContext)
                 .getBoolean(BrowserRuntimeSettings.KEY_NETWORK_MUTATION_ENABLED, false),
         )
@@ -659,7 +972,7 @@ internal class BrowserSessionGateway(
             fallback = BrowserScreenshotCaptureSource { deadline, callback ->
                 val view = host.surfaceOrNull()
                 val debugEnabled = BrowserRuntimeSettings.preferences(appContext)
-                    .getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false)
+                    .isAdvancedDebugEnabled()
                 val identity = controller.currentDocumentIdentity()
                 val metrics = appContext.resources.displayMetrics
                 // Match the primary's session viewport: background pages have no layout size yet.
@@ -713,7 +1026,7 @@ internal class BrowserSessionGateway(
                                 return@post
                             }
                             val debugStillOn = BrowserRuntimeSettings.preferences(appContext)
-                                .getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false)
+                                .isAdvancedDebugEnabled()
                             val expired = android.os.SystemClock.elapsedRealtime() >= deadline
                             val bytes = screenshot.pngBytes
                             var bitmap: android.graphics.Bitmap? = null
@@ -755,7 +1068,7 @@ internal class BrowserSessionGateway(
             },
             debugEnabled = {
                 BrowserRuntimeSettings.preferences(appContext)
-                    .getBoolean(BrowserRuntimeSettings.KEY_ADVANCED_ENABLED, false)
+                    .isAdvancedDebugEnabled()
             },
             recoverPrimaryRestore = { virtualDisplay.recoverRestore() },
         )
@@ -798,6 +1111,10 @@ internal class BrowserSessionGateway(
                 if (family == "selection") {
                     // Persistent selection/task feedback is not an advanced-debug capability.
                     callback(sessionSelectionCommand(args, authorized))
+                } else if (family == "debug" && args.optString("action") == "rendering") {
+                    // Rendering belongs to the session policy, so a headless session and a mounted
+                    // window answer from the same state.
+                    callback(executeRenderingCommand(args, authorized))
                 } else if (uiHost?.executeAdvanced(family, args, deadline, authorized, callback) != true) {
                     sessionAdvancedCommand(family, args, deadline, authorized, callback)
                 }
@@ -820,97 +1137,61 @@ internal class BrowserSessionGateway(
     private fun sessionPageCommand(action: String, args: JSONObject): BrowserPageCommandResult {
         uiHost?.executePage(action, args)?.let { return it }
         return when (action) {
-            "list" -> pageResult("OK", contextChanged = false)
+            "list" -> pageController.listResult()
             "new" -> {
-                if (pageManager.size >= BrowserPageManager.MAX_PAGES) {
-                    return BrowserPageCommandResult("PAGE_LIMIT", false, JSONObject())
-                }
-                val view = pageFactory.create()
-                // Prepare the host reparent before creating callbacks or mutating the page manager.
-                if (!host.setActiveSurface(view)) {
-                    runCatching { view.destroy() }
-                    return BrowserPageCommandResult("PAGE_SWITCH_BUSY", false, JSONObject())
-                }
-                val page = pageManager.add(view)
-                if (page == null) {
-                    runCatching { view.destroy() }
-                    return BrowserPageCommandResult("PAGE_LIMIT", false, JSONObject())
-                }
                 val url = args.optString("url").takeIf { it.isNotBlank() }
-                installSessionCallbacks(view)
-                executor?.attachActionGate(view)
-                pageStateTracker.begin(view, url ?: "about:blank")
-                refreshActivePageIdentity(view)
-                if (url != null) {
-                    if (!loadUrl(url)) {
-                        return BrowserPageCommandResult("LOAD_FAILED", false, JSONObject())
-                    }
-                } else {
-                    runCatching { view.loadUrl("about:blank") }
-                }
-                pageResult("OK", contextChanged = true)
+                val outcome = pageController.new(url)
+                if (!outcome.executed) reportPageFailure(outcome.code.toPageFailure())
+                pageResult(outcome.code, contextChanged = outcome.contextChanged, executed = outcome.executed)
             }
             "switch" -> {
                 val pageId = args.optString("pageId")
-                val page = pageManager.all.firstOrNull { it.id == pageId }
-                    ?: return BrowserPageCommandResult("PAGE_NOT_FOUND", false, JSONObject())
-                val previous = host.surfaceOrNull()
-                if (previous !== page.content &&
-                    !BrowserPageTransactions.activate(pageManager, pageId) { host.setActiveSurface(it) }
-                ) {
-                    return BrowserPageCommandResult("PAGE_SWITCH_BUSY", false, JSONObject())
+                if (pageManager.all.none { it.id == pageId }) {
+                    return pageResult("PAGE_NOT_FOUND", contextChanged = false, executed = false)
                 }
-                if (previous !== page.content) refreshActivePageIdentity(page.content)
-                pageResult("OK", contextChanged = true)
+                val outcome = pageController.switchTo(pageId)
+                if (!outcome.executed) reportPageFailure(outcome.code.toPageFailure())
+                pageResult(outcome.code, contextChanged = outcome.contextChanged, executed = outcome.executed)
             }
             "close" -> {
                 val pageId = args.optString("pageId")
-                if (pageManager.all.none { it.id == pageId } || pageManager.size <= 1) {
-                    return BrowserPageCommandResult("PAGE_CLOSE_REJECTED", false, JSONObject())
+                if (pageManager.all.none { it.id == pageId }) {
+                    return pageResult("PAGE_NOT_FOUND", contextChanged = false, executed = false)
                 }
-                val closed = BrowserPageTransactions.close(pageManager, pageId) { host.setActiveSurface(it) }
-                    ?: return BrowserPageCommandResult("PAGE_SWITCH_BUSY", false, JSONObject())
-                pageStateTracker.remove(closed.result.removed.content)
-                dismissPendingDialogs(closed.result.removed.content, closed.result.removed.id)
-                if (closed.wasActive) refreshActivePageIdentity(closed.result.active.content)
-                runCatching { closed.result.removed.content.destroy() }
-                pageResult("OK", contextChanged = true)
+                if (pageManager.size <= 1) {
+                    return pageResult("LAST_PAGE", contextChanged = false, executed = false)
+                }
+                val outcome = pageController.close(pageId)
+                if (!outcome.executed) reportPageFailure(outcome.code.toPageFailure())
+                pageResult(outcome.code, contextChanged = outcome.contextChanged, executed = outcome.executed)
             }
             else -> BrowserPageCommandResult("INVALID_ARGUMENT", false, JSONObject())
         }
     }
 
-    private fun pageResult(code: String, contextChanged: Boolean): BrowserPageCommandResult =
-        BrowserPageCommandResult(code, true, JSONObject()
-            .put("activePageId", pageManager.activePageId ?: JSONObject.NULL)
-            .put("limit", BrowserPageManager.MAX_PAGES)
-            .put("pages", org.json.JSONArray().apply {
-                pageManager.all.forEach { page ->
-                    put(JSONObject()
-                        .put("pageId", page.id).put("url", safePageUrl(page.url)).put("title", page.title)
-                        .put("active", page.id == pageManager.activePageId))
-                }
-            }), contextChanged)
-
-    /** Strips query/fragment/userinfo, matching the CLI page-url schema and avoiding leaks. */
-    private fun safePageUrl(raw: String): String {
-        if (raw == "about:blank") return raw
-        return runCatching {
-            val uri = java.net.URI(raw)
-            val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT) ?: return@runCatching "about:blank"
-            val host = uri.host ?: return@runCatching "about:blank"
-            if (scheme !in setOf("http", "https")) return@runCatching "about:blank"
-            val authorityHost = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
-            val defaultPort = (scheme == "http" && uri.port == 80) || (scheme == "https" && uri.port == 443)
-            val port = if (uri.port >= 0 && !defaultPort) ":${uri.port}" else ""
-            "$scheme://$authorityHost$port/"
-        }.getOrDefault("about:blank").take(512)
+    /** Maps a page command error code onto the message the user sees. */
+    private fun String.toPageFailure(): BrowserPageFailure = when (this) {
+        "PAGE_LIMIT" -> BrowserPageFailure.PAGE_LIMIT
+        BrowserPageSetController.PAGE_CAPACITY_BUSY -> BrowserPageFailure.CAPACITY_BUSY
+        else -> BrowserPageFailure.PAGE_ERROR
     }
 
-    /** Rebinds advanced/CDP document identity to the newly active page (same URL must not串页). */
-    private fun refreshActivePageIdentity(view: WebView) {
+    private fun pageResult(
+        code: String,
+        contextChanged: Boolean,
+        executed: Boolean = true,
+    ): BrowserPageCommandResult {
+        uiHost?.onPagesChanged()
+        return BrowserPageCommandResult(code, executed, pageController.listData(), contextChanged)
+    }
+
+    /**
+     * Rebinds advanced/CDP document identity to the newly active page so identical URLs stay isolated per document.
+     * A restored tab has no committed document yet, so its last committed URL is used instead.
+     */
+    private fun refreshActivePageIdentity(view: WebView?, restoredUrl: String? = null) {
         dismissPendingDialogs()
-        val url = view.url.orEmpty()
+        val url = restoredUrl?.takeIf { it.isNotBlank() } ?: view?.url.orEmpty()
         // A real target switch (new/switch/active-close): invalidate the old CDP target and update URL.
         advancedController?.onPageChanged(url)
         executor?.onDocumentStarted()
@@ -1231,7 +1512,9 @@ internal class BrowserSessionGateway(
         when (action) {
             "back" -> view.goBackOrForward(-1)
             "forward" -> view.goBackOrForward(1)
-            "reload" -> view.reload()
+            // A viewport script that joined after the current document was created needs a new
+            // navigation, so the reload goes through the session factory.
+            "reload" -> if (!pageFactory.reload(view)) view.reload()
         }
         return true
     }

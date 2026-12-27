@@ -277,8 +277,7 @@ class AdapterPluginController(
             check(readBrowserOwner(File(staged, "plugin/browser-use-install.json"))) { "Browser ownership marker is invalid" }
             if (browserStageDir.exists()) {
                 check(browserStageDir.isDirectory && !java.nio.file.Files.isSymbolicLink(browserStageDir.toPath()) &&
-                    (readBrowserOwner(File(browserStageDir, "plugin/browser-use-install.json")) ||
-                        readBrowserOwner(File(browserStageDir, "plugin/.browser-use-install.json")))) {
+                    readBrowserOwner(File(browserStageDir, "plugin/browser-use-install.json"))) {
                     "Browser stage directory is not owned by this adapter"
                 }
                 check(browserStageDir.renameTo(backup)) { "Could not preserve the previous Browser stage" }
@@ -309,13 +308,23 @@ class AdapterPluginController(
             Channels.newInputStream(channel).reader().buffered().use { markerReader ->
                 android.util.JsonReader(markerReader).use { reader ->
                     var packageName: String? = null
+                    var format = 0L
                     reader.beginObject()
                     while (reader.hasNext()) {
                         val name = reader.nextName()
-                        if (name == "package") packageName = reader.nextString() else reader.skipValue()
+                        when (name) {
+                            "package" -> packageName = reader.nextString()
+                            "format" -> format = if (reader.peek() == android.util.JsonToken.NUMBER) {
+                                reader.nextLong()
+                            } else {
+                                reader.skipValue()
+                                -1L
+                            }
+                            else -> reader.skipValue()
+                        }
                     }
                     reader.endObject()
-                    packageName == "@local/browser-use"
+                    packageName == "@local/browser-use" && format == 1L
                 }
             }
         }

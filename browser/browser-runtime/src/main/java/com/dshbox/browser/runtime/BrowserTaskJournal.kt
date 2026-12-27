@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.SystemClock
 import android.provider.Settings
 import com.dshbox.browser.api.BrowserEffectJournalEntry
 import com.dshbox.browser.api.BrowserEffectKind
@@ -21,6 +22,7 @@ import com.dshbox.browser.api.BrowserUserEffectChoice
 import com.dshbox.browser.api.BrowserTaskRecoveryMetadata
 import com.dshbox.browser.api.BrowserUnknownEffectMetadata
 import java.io.File
+import java.util.UUID
 
 internal sealed interface BrowserTaskCreateResult {
     data class Created(val record: BrowserTaskRecord) : BrowserTaskCreateResult
@@ -30,7 +32,12 @@ internal sealed interface BrowserTaskCreateResult {
 
 internal sealed interface BrowserEffectAdmission {
     data object NewIntent : BrowserEffectAdmission
-    data class Duplicate(val phase: BrowserEffectPhase, val terminalCode: String?, val terminalExecuted: Boolean?) : BrowserEffectAdmission
+    data class Duplicate(
+        val phase: BrowserEffectPhase,
+        val terminalCode: String?,
+        val terminalExecuted: Boolean?,
+        val degradedTerminalCode: String? = null,
+    ) : BrowserEffectAdmission
     data object RequestIdConflict : BrowserEffectAdmission
     data class Full(val capacity: BrowserJournalCapacity) : BrowserEffectAdmission
     data class TaskRejected(val code: String) : BrowserEffectAdmission
@@ -39,7 +46,42 @@ internal sealed interface BrowserEffectAdmission {
 internal enum class BrowserJournalCapacity {
     UNKNOWN_TOMBSTONES,
     TOTAL_RECEIPTS,
+    CLOSE_RECEIPTS,
 }
+
+internal sealed interface BrowserCloseAdmission {
+    data object NewIntent : BrowserCloseAdmission
+    data class Duplicate(
+        val phase: BrowserEffectPhase,
+        val terminalCode: String?,
+        val terminalExecuted: Boolean?,
+        val degradedTerminalCode: String? = null,
+    ) : BrowserCloseAdmission
+    data object RequestIdConflict : BrowserCloseAdmission
+    data class Full(val capacity: BrowserJournalCapacity) : BrowserCloseAdmission
+}
+
+/** A stored receipt together with the marker of a receipt that lost its outcome with a boot. */
+internal data class BrowserJournalReceipt(
+    val entry: BrowserEffectJournalEntry,
+    val degradedTerminalCode: String?,
+)
+
+/** Terminal marker of a receipt whose outcome was lost with a previous device boot. */
+internal const val BROWSER_LOST_AFTER_REBOOT_CODE = "LOST_AFTER_REBOOT"
+
+/** Terminal marker of a receipt that passed its retention window without a confirmed outcome. */
+internal const val BROWSER_LOST_AFTER_RETENTION_CODE = "LOST_AFTER_RETENTION"
+
+/** Terminal code of a session teardown that executed. */
+internal const val CLOSE_CONFIRMED_CODE = "CLOSE_CONFIRMED"
+
+/** A replayed receipt is uncertain when its outcome was never confirmed. */
+internal fun BrowserEffectAdmission.Duplicate.hasUncertainOutcome(): Boolean =
+    phase == BrowserEffectPhase.UNKNOWN || phase == BrowserEffectPhase.INTENT ||
+        degradedTerminalCode == BROWSER_LOST_AFTER_REBOOT_CODE ||
+        degradedTerminalCode == BROWSER_LOST_AFTER_RETENTION_CODE ||
+        terminalCode == BROWSER_LOST_AFTER_REBOOT_CODE
 
 internal sealed interface BrowserTaskUpdateResult {
     data class Updated(val record: BrowserTaskRecord) : BrowserTaskUpdateResult
@@ -69,6 +111,41 @@ internal fun browserSystemBootId(context: Context): String? {
     }.getOrNull()
 }
 
+/**
+ * Boot identity used when the platform exposes no boot counter. The identifier is persisted, so it
+ * survives app-process restarts, and the persisted boot instant is re-checked on every read, so a
+ * device reboot produces a different identity even when the new uptime already exceeds the
+ * previously recorded one.
+ */
+internal object BrowserFallbackBootId {
+    private const val PREFERENCES_NAME = "browser-task-journal-boot"
+    private const val KEY_BOOT_ID = "fallback_boot_id"
+    private const val KEY_BOOT_INSTANT_WALL = "fallback_boot_instant_wall"
+    private const val BOOT_INSTANT_TOLERANCE_MILLIS = 60_000L
+
+    fun resolve(context: Context): String {
+        val preferences = context.applicationContext
+            .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val elapsed = SystemClock.elapsedRealtime()
+        val bootInstantWall = System.currentTimeMillis() - elapsed
+        val storedId = preferences.getString(KEY_BOOT_ID, null)
+        val storedInstant = preferences.getLong(KEY_BOOT_INSTANT_WALL, Long.MIN_VALUE)
+        if (storedId != null && storedInstant != Long.MIN_VALUE &&
+            kotlin.math.abs(bootInstantWall - storedInstant) <= BOOT_INSTANT_TOLERANCE_MILLIS
+        ) {
+            return storedId
+        }
+        val bootId = "bootfb_" + UUID.randomUUID().toString().replace("-", "")
+        preferences.edit().putString(KEY_BOOT_ID, bootId)
+            .putLong(KEY_BOOT_INSTANT_WALL, bootInstantWall).commit()
+        return bootId
+    }
+}
+
+/** System boot identity when the platform exposes one, otherwise the persisted fallback. */
+internal fun resolveBrowserBootId(context: Context): String =
+    browserSystemBootId(context) ?: BrowserFallbackBootId.resolve(context)
+
 /** Durable, bounded task checkpoints and request replay receipts. No request or response bodies are stored. */
 internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
@@ -83,29 +160,94 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
     }
 
     override fun onCreate(db: SQLiteDatabase) {
+        ensureJournalSchema(db)
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 1) {
+            // A file below the first release carries no usable journal schema, so the tables are
+            // rebuilt. No receipt can be preserved, so the request ids of that file are released.
+            rebuildJournalSchema(db)
+            return
+        }
+        if (oldVersion < 2) createRecoveryTables(db)
+        if (oldVersion < 3) createEventAuditTables(db)
+        ensureMissingJournalTables(db)
+        if (oldVersion < 4) {
+            ensureColumn(db, "tasks", "title", "TEXT NOT NULL DEFAULT ''")
+            ensureColumn(db, "tasks", "goal", "TEXT NOT NULL DEFAULT ''")
+            ensureColumn(db, "tasks", "notes", "TEXT NOT NULL DEFAULT ''")
+            ensureColumn(db, "tasks", "created_wall", "INTEGER NOT NULL DEFAULT 0")
+            ensureColumn(db, "tasks", "updated_wall", "INTEGER NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 5) ensureColumn(db, "tasks", "failure_reason", "TEXT")
+        if (oldVersion < 6) {
+            ensureColumn(db, "effects", "degraded_terminal_code", "TEXT")
+            createCloseReceiptTable(db)
+        }
+    }
+
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // A newer schema keeps its extra columns, so the journal stays readable and usable.
+        ensureJournalSchema(db)
+    }
+
+    /**
+     * Creates a journal table only when the file does not hold it yet. A table that exists with an
+     * unknown shape is left untouched, so rows of an unrecognized legacy file are never lost.
+     */
+    private fun ensureMissingJournalTables(db: SQLiteDatabase) {
+        listOf("tasks", "effects").forEach { table ->
+            val exists = db.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(table),
+            ).use { it.moveToFirst() }
+            if (!exists) {
+                if (table == "tasks") ensureJournalTasksTable(db) else ensureJournalEffectsTable(db)
+            }
+        }
+    }
+
+    /** Drops every journal table and creates the current schema. */
+    private fun rebuildJournalSchema(db: SQLiteDatabase) {
+        listOf(
+            "user_effect_verification", "task_binding_audit", "event_dialog_resolution_audit",
+            "close_receipts", "effects", "tasks",
+        ).forEach { db.execSQL("DROP TABLE IF EXISTS $it") }
+        ensureJournalSchema(db)
+    }
+
+    /** Creates every journal table and column when it is missing, keeping the stored rows. */
+    private fun ensureJournalSchema(db: SQLiteDatabase) {
+        ensureJournalTasksTable(db)
+        ensureJournalEffectsTable(db)
+        ensureColumn(db, "tasks", "title", "TEXT NOT NULL DEFAULT ''")
+        ensureColumn(db, "tasks", "goal", "TEXT NOT NULL DEFAULT ''")
+        ensureColumn(db, "tasks", "notes", "TEXT NOT NULL DEFAULT ''")
+        ensureColumn(db, "tasks", "created_wall", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumn(db, "tasks", "updated_wall", "INTEGER NOT NULL DEFAULT 0")
+        ensureColumn(db, "tasks", "failure_reason", "TEXT")
+        ensureColumn(db, "effects", "degraded_terminal_code", "TEXT")
+        createRecoveryTables(db)
+        createEventAuditTables(db)
+        createCloseReceiptTable(db)
+    }
+
+    /** Creates the receipt table when the journal file does not hold it yet. */
+    private fun ensureJournalEffectsTable(db: SQLiteDatabase) {
+        val required = setOf(
+            "request_id", "payload_hmac_sha256", "method", "kind", "deadline_elapsed", "boot_id",
+            "phase", "created_elapsed", "updated_elapsed",
+        )
+        val existing = db.rawQuery("PRAGMA table_info(effects)", null).use { cursor ->
+            generateSequence { if (cursor.moveToNext()) cursor.getString(1) else null }.toSet()
+        }
+        val usable = existing.isEmpty() || required.all { it in existing }
+        if (!usable) {
+            // A receipt table without the required columns cannot hold a receipt, so it is rebuilt.
+            db.execSQL("DROP TABLE IF EXISTS effects")
+        }
         db.execSQL("""
-            CREATE TABLE tasks (
-                task_id TEXT PRIMARY KEY NOT NULL,
-                revision INTEGER NOT NULL,
-                status TEXT NOT NULL,
-                created_elapsed INTEGER NOT NULL,
-                deadline_elapsed INTEGER NOT NULL,
-                boot_id TEXT NOT NULL,
-                operation_limit INTEGER NOT NULL,
-                operations_used INTEGER NOT NULL,
-                session_generation INTEGER,
-                control_generation INTEGER,
-                page_id TEXT,
-                document_generation INTEGER,
-                wait_reason TEXT,
-                updated_elapsed INTEGER NOT NULL,
-                title TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
-                failure_reason TEXT,
-                created_wall INTEGER NOT NULL DEFAULT 0, updated_wall INTEGER NOT NULL DEFAULT 0
-            )
-        """.trimIndent())
-        db.execSQL("""
-            CREATE TABLE effects (
+            CREATE TABLE IF NOT EXISTS effects (
                 request_id TEXT PRIMARY KEY NOT NULL,
                 payload_hmac_sha256 TEXT NOT NULL,
                 method TEXT NOT NULL,
@@ -121,27 +263,123 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
                 created_elapsed INTEGER NOT NULL,
                 updated_elapsed INTEGER NOT NULL,
                 terminal_code TEXT,
-                terminal_executed INTEGER
+                terminal_executed INTEGER,
+                degraded_terminal_code TEXT
             )
         """.trimIndent())
-        db.execSQL("CREATE INDEX effects_phase_created ON effects(phase, created_elapsed)")
-        db.execSQL("CREATE INDEX effects_task_id ON effects(task_id)")
-        createRecoveryTables(db)
-        createEventAuditTables(db)
+        createIndexIfColumnPresent(db, "effects_phase_created", "effects", "phase", "created_elapsed")
+        createIndexIfColumnPresent(db, "effects_task_id", "effects", "task_id")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 1) throw IllegalStateException("Unsupported Browser task journal schema upgrade")
-        if (oldVersion < 2) createRecoveryTables(db)
-        if (oldVersion < 3) createEventAuditTables(db)
-        if (oldVersion < 4) {
-            db.execSQL("ALTER TABLE tasks ADD COLUMN title TEXT NOT NULL DEFAULT ''")
-            db.execSQL("ALTER TABLE tasks ADD COLUMN goal TEXT NOT NULL DEFAULT ''")
-            db.execSQL("ALTER TABLE tasks ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
-            db.execSQL("ALTER TABLE tasks ADD COLUMN created_wall INTEGER NOT NULL DEFAULT 0")
-            db.execSQL("ALTER TABLE tasks ADD COLUMN updated_wall INTEGER NOT NULL DEFAULT 0")
+    /** Creates an index only when the table holds every indexed column. */
+    private fun createIndexIfColumnPresent(
+        db: SQLiteDatabase,
+        indexName: String,
+        table: String,
+        vararg columns: String,
+    ) {
+        val existing = db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            generateSequence { if (cursor.moveToNext()) cursor.getString(1) else null }.toSet()
         }
-        if (oldVersion < 5) db.execSQL("ALTER TABLE tasks ADD COLUMN failure_reason TEXT")
+        if (columns.all { it in existing }) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS $indexName ON $table(${columns.joinToString(",")})")
+        }
+    }
+
+    /** Adds a column when the table exists without it. */
+    private fun ensureColumn(db: SQLiteDatabase, table: String, column: String, definition: String) {
+        val tableExists = db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", arrayOf(table),
+        ).use { it.moveToFirst() }
+        if (!tableExists) return
+        val present = db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            generateSequence { if (cursor.moveToNext()) cursor.getString(1) else null }.any { it == column }
+        }
+        if (!present) db.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+    }
+
+    /**
+     * A journal file whose task table misses a required column cannot hold a checkpoint, so the
+     * table is rebuilt with the current schema. No task checkpoint can be preserved in that case.
+     */
+    private fun ensureJournalTasksTable(db: SQLiteDatabase) {
+        val required = setOf(
+            "task_id", "revision", "status", "created_elapsed", "deadline_elapsed", "boot_id",
+            "operation_limit", "operations_used", "updated_elapsed",
+        )
+        val existing = db.rawQuery("PRAGMA table_info(tasks)", null).use { cursor ->
+            generateSequence { if (cursor.moveToNext()) cursor.getString(1) else null }.toSet()
+        }
+        val usable = existing.isEmpty() || required.all { it in existing }
+        if (usable) {
+            db.execSQL("""
+                CREATE TABLE IF NOT EXISTS tasks (
+                    task_id TEXT PRIMARY KEY NOT NULL,
+                    revision INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    created_elapsed INTEGER NOT NULL,
+                    deadline_elapsed INTEGER NOT NULL,
+                    boot_id TEXT NOT NULL,
+                    operation_limit INTEGER NOT NULL,
+                    operations_used INTEGER NOT NULL,
+                    session_generation INTEGER,
+                    control_generation INTEGER,
+                    page_id TEXT,
+                    document_generation INTEGER,
+                    wait_reason TEXT,
+                    updated_elapsed INTEGER NOT NULL,
+                    title TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+                    failure_reason TEXT,
+                    created_wall INTEGER NOT NULL DEFAULT 0, updated_wall INTEGER NOT NULL DEFAULT 0
+                )
+            """.trimIndent())
+        } else {
+            db.execSQL("DROP TABLE IF EXISTS tasks")
+            db.execSQL("""
+                CREATE TABLE tasks (
+                    task_id TEXT PRIMARY KEY NOT NULL,
+                    revision INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    created_elapsed INTEGER NOT NULL,
+                    deadline_elapsed INTEGER NOT NULL,
+                    boot_id TEXT NOT NULL,
+                    operation_limit INTEGER NOT NULL,
+                    operations_used INTEGER NOT NULL,
+                    session_generation INTEGER,
+                    control_generation INTEGER,
+                    page_id TEXT,
+                    document_generation INTEGER,
+                    wait_reason TEXT,
+                    updated_elapsed INTEGER NOT NULL,
+                    title TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+                    failure_reason TEXT,
+                    created_wall INTEGER NOT NULL DEFAULT 0, updated_wall INTEGER NOT NULL DEFAULT 0
+                )
+            """.trimIndent())
+        }
+    }
+
+    /** Close receipts keep session teardown idempotent while the effects table is at capacity. */
+    private fun createCloseReceiptTable(db: SQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS close_receipts (
+            request_id TEXT PRIMARY KEY NOT NULL,
+            payload_hmac_sha256 TEXT NOT NULL,
+            method TEXT NOT NULL,
+            kind TEXT NOT NULL,
+            task_id TEXT,
+            session_generation INTEGER,
+            control_generation INTEGER,
+            page_id TEXT,
+            document_generation INTEGER,
+            deadline_elapsed INTEGER NOT NULL,
+            boot_id TEXT NOT NULL,
+            phase TEXT NOT NULL,
+            created_elapsed INTEGER NOT NULL,
+            updated_elapsed INTEGER NOT NULL,
+            terminal_code TEXT,
+            terminal_executed INTEGER
+        )""")
+        db.execSQL("CREATE INDEX IF NOT EXISTS close_receipts_updated ON close_receipts(updated_elapsed)")
     }
 
     @Synchronized
@@ -161,8 +399,11 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
         expireStaleTasks(db, bootId, nowElapsedMillis)
         pruneTasks(db, bootId, nowElapsedMillis)
         if (getTask(db, taskId) != null) return@inTransaction BrowserTaskCreateResult.Conflict
-        if (count(db, "tasks") >= MAX_MANAGED_TASKS || countActiveTasks(db) >= MAX_ACTIVE_TASKS)
-            return@inTransaction BrowserTaskCreateResult.Full
+        if (count(db, "tasks") >= MAX_MANAGED_TASKS) {
+            reclaimTerminalTasks(db, 1)
+            if (count(db, "tasks") >= MAX_MANAGED_TASKS) return@inTransaction BrowserTaskCreateResult.Full
+        }
+        if (countActiveTasks(db) >= MAX_ACTIVE_TASKS) return@inTransaction BrowserTaskCreateResult.Full
         val deadline = saturatingAdd(nowElapsedMillis, budget.durationMillis)
         val record = BrowserTaskRecord(
             taskId = taskId,
@@ -303,9 +544,14 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
     @Synchronized
     fun taskCount(): Int = count(readableDatabase, "tasks")
 
+    /**
+     * A receipt is unresolved while its outcome is still open. A receipt whose outcome was lost with
+     * an earlier boot keeps its request id reserved but no longer blocks the owning task.
+     */
     @Synchronized
     fun hasUnresolvedEffects(taskId: String): Boolean = readableDatabase.rawQuery(
-        "SELECT 1 FROM effects WHERE task_id=? AND kind='potentially_mutating' AND phase IN (?,?) LIMIT 1",
+        "SELECT 1 FROM effects WHERE task_id=? AND kind='potentially_mutating' AND phase IN (?,?) " +
+            "AND degraded_terminal_code IS NULL LIMIT 1",
         arrayOf(taskId, BrowserEffectPhase.INTENT.wireValue, BrowserEffectPhase.UNKNOWN.wireValue),
     ).use { it.moveToFirst() }
 
@@ -328,7 +574,8 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
         val task = getTask(db, taskId) ?: return@inTransaction BrowserTaskDeleteResult.NotFound
         if (task.revision != expectedRevision) return@inTransaction BrowserTaskDeleteResult.StaleRevision
         if (task.status !in DELETABLE_TASK_STATES) return@inTransaction BrowserTaskDeleteResult.NotTerminal
-        val unresolved = db.rawQuery("SELECT 1 FROM effects WHERE task_id=? AND kind='potentially_mutating' AND phase IN (?,?) LIMIT 1",
+        val unresolved = db.rawQuery("SELECT 1 FROM effects WHERE task_id=? AND kind='potentially_mutating' " +
+            "AND phase IN (?,?) AND degraded_terminal_code IS NULL LIMIT 1",
             arrayOf(taskId, BrowserEffectPhase.INTENT.wireValue, BrowserEffectPhase.UNKNOWN.wireValue)).use { it.moveToFirst() }
         if (unresolved) return@inTransaction BrowserTaskDeleteResult.UnresolvedEffects
         if (db.delete("tasks", "task_id=? AND revision=?", arrayOf(taskId, expectedRevision.toString())) != 1)
@@ -487,13 +734,16 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
         pruneConfirmedAndFinished(db, entry.bootId, entry.createdElapsedMillis)
         expireStaleTasks(db, entry.bootId, entry.createdElapsedMillis)
         pruneTasks(db, entry.bootId, entry.createdElapsedMillis)
-        val prior = getEffect(db, entry.requestId)
+        val prior = getReceipt(db, entry.requestId) ?: getCloseReceipt(db, entry.requestId)
         if (prior != null) {
-            return@inTransaction if (prior.payloadHmacSha256 == entry.payloadHmacSha256 && prior.method == entry.method &&
-                prior.kind == entry.kind && prior.pageIdentity == entry.pageIdentity &&
-                (prior.taskId == entry.taskId || entry.method == "task")
+            val stored = prior.entry
+            return@inTransaction if (stored.payloadHmacSha256 == entry.payloadHmacSha256 && stored.method == entry.method &&
+                stored.kind == entry.kind && stored.pageIdentity == entry.pageIdentity &&
+                (stored.taskId == entry.taskId || entry.method == "task")
             ) {
-                BrowserEffectAdmission.Duplicate(prior.phase, prior.terminalCode, prior.terminalExecuted)
+                BrowserEffectAdmission.Duplicate(
+                    stored.phase, stored.terminalCode, stored.terminalExecuted, prior.degradedTerminalCode,
+                )
             } else BrowserEffectAdmission.RequestIdConflict
         }
         if (entry.phase != BrowserEffectPhase.INTENT || entry.terminalCode != null || entry.terminalExecuted != null) {
@@ -526,7 +776,10 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
             return@inTransaction BrowserEffectAdmission.Full(BrowserJournalCapacity.UNKNOWN_TOMBSTONES)
         }
         if (count(db, "effects") >= MAX_EFFECT_RECORDS) {
-            return@inTransaction BrowserEffectAdmission.Full(BrowserJournalCapacity.TOTAL_RECEIPTS)
+            reclaimTerminalReceipts(db, entry.bootId, entry.createdElapsedMillis)
+            if (count(db, "effects") >= MAX_EFFECT_RECORDS) {
+                return@inTransaction BrowserEffectAdmission.Full(BrowserJournalCapacity.TOTAL_RECEIPTS)
+            }
         }
         check(db.insertOrThrow("effects", null, entry.toValues()) >= 0)
         if (task != null && entry.method != "task") {
@@ -541,6 +794,117 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
             check(db.update("tasks", next.toValues(), "task_id=? AND revision=?", arrayOf(task.taskId, task.revision.toString())) == 1)
         }
         BrowserEffectAdmission.NewIntent
+    }
+
+    /**
+     * Reserves the durable intent of a session teardown. Close receipts live in their own table, so
+     * a full receipt backlog never keeps the session from being closed, and the request id stays
+     * reserved so a replayed close is never executed twice.
+     */
+    private fun reserveCloseReceipt(
+        db: SQLiteDatabase,
+        entry: BrowserEffectJournalEntry,
+    ): BrowserEffectAdmission {
+        val prior = getReceipt(db, entry.requestId) ?: getCloseReceipt(db, entry.requestId)
+        if (prior != null) {
+            val stored = prior.entry
+            return if (stored.payloadHmacSha256 == entry.payloadHmacSha256 && stored.method == entry.method &&
+                stored.kind == entry.kind && stored.taskId == entry.taskId
+            ) {
+                BrowserEffectAdmission.Duplicate(
+                    stored.phase, stored.terminalCode, stored.terminalExecuted, prior.degradedTerminalCode,
+                )
+            } else BrowserEffectAdmission.RequestIdConflict
+        }
+        if (entry.phase != BrowserEffectPhase.INTENT || entry.terminalCode != null || entry.terminalExecuted != null) {
+            return BrowserEffectAdmission.RequestIdConflict
+        }
+        val task = entry.taskId?.let { taskId ->
+            getTask(db, taskId) ?: return BrowserEffectAdmission.TaskRejected("TASK_NOT_FOUND")
+        }
+        if (task != null) {
+            when {
+                task.bootId != entry.bootId || entry.createdElapsedMillis >= task.deadlineElapsedMillis -> {
+                    expireTask(db, task, entry.bootId, entry.createdElapsedMillis)
+                    return BrowserEffectAdmission.TaskRejected("TASK_EXPIRED")
+                }
+                task.status == BrowserTaskStatus.BUDGET_EXHAUSTED ->
+                    return BrowserEffectAdmission.TaskRejected("TASK_BUDGET_EXHAUSTED")
+                task.status != BrowserTaskStatus.RUNNING ->
+                    return BrowserEffectAdmission.TaskRejected("TASK_NOT_RUNNING")
+            }
+        }
+        if (count(db, "close_receipts") >= MAX_CLOSE_RECEIPTS) {
+            reclaimTerminalCloseReceipts(db, entry.bootId, entry.createdElapsedMillis)
+            if (count(db, "close_receipts") >= MAX_CLOSE_RECEIPTS) {
+                // The oldest close receipts are dropped, so a session teardown is never blocked.
+                // The live session state still prevents a second teardown from taking effect.
+                db.execSQL(
+                    "DELETE FROM close_receipts WHERE request_id IN (SELECT request_id FROM close_receipts " +
+                        "ORDER BY updated_elapsed ASC, request_id ASC LIMIT ?)",
+                    arrayOf((count(db, "close_receipts") - MAX_CLOSE_RECEIPTS + 1).toString()),
+                )
+                if (count(db, "close_receipts") >= MAX_CLOSE_RECEIPTS) {
+                    return BrowserEffectAdmission.Full(BrowserJournalCapacity.CLOSE_RECEIPTS)
+                }
+            }
+        }
+        check(db.insertOrThrow("close_receipts", null, entry.toCloseValues()) >= 0)
+        return BrowserEffectAdmission.NewIntent
+    }
+
+    /** Reclaims close receipts whose outcome is already terminal. */
+    private fun reclaimTerminalCloseReceipts(db: SQLiteDatabase, bootId: String, now: Long) {
+        db.delete(
+            "close_receipts",
+            "phase IN (?, ?) AND (boot_id<>? OR updated_elapsed<=?)",
+            arrayOf(
+                BrowserEffectPhase.CONFIRMED.wireValue, BrowserEffectPhase.RECONCILED.wireValue,
+                bootId, (now - EFFECT_RETENTION_MILLIS).coerceAtLeast(0).toString(),
+            ),
+        )
+    }
+
+    /**
+     * Reserves the durable intent of a session teardown. Close receipts live in their own table, so
+     * a full receipt backlog never keeps the session from being closed, and the request id stays
+     * reserved so a replayed close is never executed twice.
+     */
+    @Synchronized
+    fun reserveCloseEffect(entry: BrowserEffectJournalEntry): BrowserEffectAdmission = writableDatabase.inTransaction { db ->
+        pruneConfirmedAndFinished(db, entry.bootId, entry.createdElapsedMillis)
+        expireStaleTasks(db, entry.bootId, entry.createdElapsedMillis)
+        reserveCloseReceipt(db, entry)
+    }
+
+    /** Persists the terminal outcome of a session teardown receipt. */
+    @Synchronized
+    fun finishCloseEffect(
+        requestId: String,
+        payloadHmacSha256: String,
+        terminalCode: String?,
+        executed: Boolean?,
+        nowElapsedMillis: Long,
+    ): Boolean = writableDatabase.inTransaction { db ->
+        val prior = getCloseReceipt(db, requestId)?.entry ?: return@inTransaction false
+        if (prior.payloadHmacSha256 != payloadHmacSha256 || prior.phase != BrowserEffectPhase.INTENT) return@inTransaction false
+        // Only a teardown that executed can be confirmed. A refusal before dispatch leaves
+        // the receipt open, so the same request id can close the session once it is allowed again.
+        val confirmed = nowElapsedMillis < prior.deadlineElapsedMillis &&
+            terminalCode == CLOSE_CONFIRMED_CODE && executed == true
+        val values = ContentValues().apply {
+            put("phase", if (confirmed) BrowserEffectPhase.CONFIRMED.wireValue else BrowserEffectPhase.UNKNOWN.wireValue)
+            put("updated_elapsed", nowElapsedMillis)
+            if (confirmed) {
+                put("terminal_code", terminalCode)
+                put("terminal_executed", if (executed == true) 1 else 0)
+            } else {
+                putNull("terminal_code")
+                putNull("terminal_executed")
+            }
+        }
+        db.update("close_receipts", values, "request_id=? AND phase=?",
+            arrayOf(requestId, BrowserEffectPhase.INTENT.wireValue)) == 1
     }
 
     /** A malformed/unknown completion is persisted as UNKNOWN, never as a confirmed success. */
@@ -626,7 +990,18 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
         db.update("effects", values, "request_id=? AND phase=?", arrayOf(verification.requestId, BrowserEffectPhase.UNKNOWN.wireValue)) == 1
     }
 
-    fun getEffect(requestId: String): BrowserEffectJournalEntry? = getEffect(readableDatabase, requestId)
+    /** A stored receipt. A degraded receipt keeps its uncertain phase and has no terminal fields. */
+    @Synchronized
+    fun getEffect(requestId: String): BrowserEffectJournalEntry? = getReceipt(readableDatabase, requestId)?.entry
+
+    /** A stored receipt together with the marker of a receipt that lost its outcome with a boot. */
+    @Synchronized
+    fun getStoredReceipt(requestId: String): BrowserJournalReceipt? = getReceipt(readableDatabase, requestId)
+
+    /** The stored phase of a session teardown receipt. */
+    @Synchronized
+    fun getCloseReceiptState(requestId: String): BrowserEffectPhase? =
+        getCloseReceipt(readableDatabase, requestId)?.entry?.phase
 
     /** Recovery metadata contains identifiers and bounded phase data only; never payload bodies. */
     @Synchronized
@@ -649,6 +1024,7 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
                         "AND v2.page_id=t.page_id AND v2.document_generation=t.document_generation " +
                         "GROUP BY v2.effect_id)) v " +
                         "ON v.effect_id=e.request_id WHERE e.task_id=? AND e.kind='potentially_mutating' AND e.phase IN (?,?) " +
+                        "AND e.degraded_terminal_code IS NULL " +
                         "ORDER BY e.created_elapsed DESC LIMIT ?",
                     arrayOf(task.taskId, BrowserEffectPhase.UNKNOWN.wireValue, BrowserEffectPhase.INTENT.wireValue,
                         MAX_UNKNOWN_EFFECTS_PER_TASK.toString()),
@@ -789,7 +1165,8 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
     }
 
     private fun hasUnverifiedUnknown(db: SQLiteDatabase, task: BrowserTaskRecord): Boolean = db.rawQuery(
-        "SELECT 1 FROM effects e WHERE e.task_id=? AND e.kind=? AND e.phase IN (?,?) AND " +
+        "SELECT 1 FROM effects e WHERE e.task_id=? AND e.kind=? AND e.phase IN (?,?) " +
+            "AND e.degraded_terminal_code IS NULL AND " +
             "COALESCE((SELECT v.choice FROM user_effect_verification v WHERE v.effect_id=e.request_id " +
             "AND v.task_revision>=COALESCE((SELECT MAX(b.task_revision) FROM task_binding_audit b WHERE b.task_id=e.task_id),0) " +
             "AND v.session_generation=? AND v.control_generation=? AND v.page_id=? " +
@@ -907,23 +1284,143 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
     private fun monotonicWall(task: BrowserTaskRecord, nowWallMillis: Long): Long =
         maxOf(task.createdAtWallMillis, task.updatedAtWallMillis, nowWallMillis.coerceAtLeast(0))
 
+    /**
+     * Receipt retention pass. Terminal receipts of the current boot expire after the retention
+     * window. Receipts of an earlier boot are deleted when they are already terminal, and are
+     * degraded into an uncertain terminal marker when their outcome is still unknown, so request
+     * replay stays idempotent without keeping the uncertain backlog.
+     */
     private fun pruneConfirmedAndFinished(db: SQLiteDatabase, bootId: String, now: Long) {
+        val retentionCutoff = (now - EFFECT_RETENTION_MILLIS).coerceAtLeast(0)
         db.delete(
             "effects",
             "phase IN (?, ?) AND boot_id=? AND created_elapsed<=?",
             arrayOf(BrowserEffectPhase.CONFIRMED.wireValue, BrowserEffectPhase.RECONCILED.wireValue, bootId,
-                (now - EFFECT_RETENTION_MILLIS).coerceAtLeast(0).toString()),
+                retentionCutoff.toString()),
         )
+        // An uncertain receipt of the current boot keeps its request id reserved after the retention
+        // window, so a replay still reports an unknown outcome instead of running again.
+        degradeRetainedUncertainReceipts(db, bootId, now, retentionCutoff)
+        if (!hasReceiptOfEarlierBoot(db, bootId)) return
+        // A terminal receipt of an earlier boot cannot be replayed as a live operation.
         db.delete(
             "effects",
-            "phase=? AND boot_id=? AND created_elapsed<=?",
-            arrayOf(BrowserEffectPhase.UNKNOWN.wireValue, bootId, (now - EFFECT_RETENTION_MILLIS).coerceAtLeast(0).toString()),
+            "phase IN (?, ?) AND boot_id<>?",
+            arrayOf(BrowserEffectPhase.CONFIRMED.wireValue, BrowserEffectPhase.RECONCILED.wireValue, bootId),
+        )
+        degradeStaleBootUncertainReceipts(db, bootId, now)
+        pruneCloseReceipts(db, bootId, now)
+    }
+
+    /**
+     * Marks an uncertain receipt of the current boot as terminal once its retention window passed.
+     * The row is kept, so the request id stays reserved and a replay still reports an unknown
+     * outcome, but the receipt no longer holds uncertain capacity and no longer blocks its task.
+     */
+    private fun degradeRetainedUncertainReceipts(
+        db: SQLiteDatabase,
+        bootId: String,
+        now: Long,
+        retentionCutoff: Long,
+    ) {
+        db.execSQL(
+            "UPDATE effects SET updated_elapsed=MAX(updated_elapsed, ?), degraded_terminal_code=? " +
+                "WHERE phase IN (?, ?) AND boot_id=? AND created_elapsed<=? AND degraded_terminal_code IS NULL",
+            arrayOf(
+                now, BROWSER_LOST_AFTER_RETENTION_CODE,
+                BrowserEffectPhase.INTENT.wireValue, BrowserEffectPhase.UNKNOWN.wireValue, bootId,
+                retentionCutoff.toString(),
+            ),
         )
     }
 
+    /** Reports whether the receipt table still holds a row of an earlier boot. */
+    private fun hasReceiptOfEarlierBoot(db: SQLiteDatabase, bootId: String): Boolean = db.rawQuery(
+        "SELECT 1 FROM effects WHERE boot_id<>? LIMIT 1", arrayOf(bootId),
+    ).use { it.moveToFirst() }
+
+    /**
+     * Older boots can no longer be reconciled, so their uncertain receipts are marked terminal.
+     * The row is kept, so the request id stays reserved, but it no longer holds uncertain capacity
+     * and no longer blocks the task that owns it. The phase stays uncertain on purpose, so a replay
+     * reports an unknown outcome instead of a confirmed non-execution.
+     */
+    private fun degradeStaleBootUncertainReceipts(db: SQLiteDatabase, bootId: String, now: Long) {
+        db.execSQL(
+            "UPDATE effects SET updated_elapsed=MAX(updated_elapsed, ?), degraded_terminal_code=? " +
+                "WHERE phase IN (?, ?) AND boot_id<>? AND degraded_terminal_code IS NULL",
+            arrayOf(
+                now, BROWSER_LOST_AFTER_REBOOT_CODE,
+                BrowserEffectPhase.INTENT.wireValue, BrowserEffectPhase.UNKNOWN.wireValue, bootId,
+            ),
+        )
+    }
+
+    /** Close receipts expire with the same retention window as ordinary receipts. */
+    private fun pruneCloseReceipts(db: SQLiteDatabase, bootId: String, now: Long) {
+        db.delete(
+            "close_receipts",
+            "boot_id=? AND updated_elapsed<=?",
+            arrayOf(bootId, (now - EFFECT_RETENTION_MILLIS).coerceAtLeast(0).toString()),
+        )
+        db.delete(
+            "close_receipts",
+            "phase IN (?, ?) AND boot_id<>?",
+            arrayOf(BrowserEffectPhase.CONFIRMED.wireValue, BrowserEffectPhase.RECONCILED.wireValue, bootId),
+        )
+    }
+
+    /**
+     * Frees receipt capacity for an operation that must not fail closed. Only receipts whose outcome
+     * is already terminal are reclaimed, so no unresolved request id is silently dropped. A degraded
+     * receipt is reclaimed when it owns no task or when its task reached a terminal state, because
+     * such a task can no longer admit another operation.
+     */
+    private fun reclaimTerminalReceipts(db: SQLiteDatabase, bootId: String, now: Long) {
+        db.delete(
+            "effects",
+            "phase IN (?, ?) AND boot_id<>?",
+            arrayOf(BrowserEffectPhase.CONFIRMED.wireValue, BrowserEffectPhase.RECONCILED.wireValue, bootId),
+        )
+        db.delete(
+            "effects",
+            "degraded_terminal_code IS NOT NULL AND (task_id IS NULL OR NOT EXISTS " +
+                "(SELECT 1 FROM tasks t WHERE t.task_id=effects.task_id AND t.status NOT IN (?, ?, ?, ?)))",
+            arrayOf(
+                BrowserTaskStatus.COMPLETED.wireValue, BrowserTaskStatus.FAILED.wireValue,
+                BrowserTaskStatus.EXPIRED.wireValue, BrowserTaskStatus.BUDGET_EXHAUSTED.wireValue,
+            ),
+        )
+    }
+
+    /**
+     * Terminal tasks are bounded by a least-recently-used pass, so the managed history cannot grow
+     * without limit. Active tasks and tasks that still own an unresolved receipt are never removed.
+     */
     private fun pruneTasks(db: SQLiteDatabase, bootId: String, now: Long) {
-        // Task records are user-managed recovery history; only explicit safe deletion frees capacity.
         pruneRecoveryAudit(db, now)
+    }
+
+    /**
+     * Reclaims task capacity by removing the least recently updated terminal tasks that own no
+     * unresolved receipt. Active tasks and tasks whose receipt is still uncertain are kept.
+     */
+    private fun reclaimTerminalTasks(db: SQLiteDatabase, required: Int): Int {
+        val excess = count(db, "tasks") - MAX_MANAGED_TASKS + required
+        if (excess <= 0) return 0
+        return db.delete(
+            "tasks",
+            "task_id IN (SELECT task_id FROM tasks WHERE status IN (?, ?, ?, ?) " +
+                "AND NOT EXISTS (SELECT 1 FROM effects e WHERE e.task_id=tasks.task_id " +
+                "AND e.phase IN (?, ?) AND e.degraded_terminal_code IS NULL) " +
+                "ORDER BY updated_elapsed ASC, task_id ASC LIMIT ?)",
+            arrayOf(
+                BrowserTaskStatus.BUDGET_EXHAUSTED.wireValue, BrowserTaskStatus.COMPLETED.wireValue,
+                BrowserTaskStatus.FAILED.wireValue, BrowserTaskStatus.EXPIRED.wireValue,
+                BrowserEffectPhase.INTENT.wireValue, BrowserEffectPhase.UNKNOWN.wireValue,
+                excess.toString(),
+            ),
+        )
     }
 
     /** Retain recovery history while its task or any unresolved receipt remains live. */
@@ -931,7 +1428,8 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
         val cutoff = (now - EFFECT_RETENTION_MILLIS).coerceAtLeast(0).toString()
         val eligible = "NOT EXISTS (SELECT 1 FROM tasks t WHERE t.task_id=%TABLE%.task_id AND " +
             "(t.status NOT IN (?, ?, ?) OR t.updated_elapsed>?)) AND " +
-            "NOT EXISTS (SELECT 1 FROM effects e WHERE e.task_id=%TABLE%.task_id AND e.phase IN (?, ?))"
+            "NOT EXISTS (SELECT 1 FROM effects e WHERE e.task_id=%TABLE%.task_id AND e.phase IN (?, ?) " +
+            "AND e.degraded_terminal_code IS NULL)"
         val terminalArgs = arrayOf(
             BrowserTaskStatus.COMPLETED.wireValue, BrowserTaskStatus.FAILED.wireValue,
             BrowserTaskStatus.EXPIRED.wireValue, cutoff,
@@ -945,8 +1443,12 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
             arrayOf(cutoff, *terminalArgs))
     }
 
+    /**
+     * Uncertain receipts that still hold blocking capacity. A receipt whose outcome was lost with an
+     * earlier boot keeps its request id reserved but no longer reserves a slot.
+     */
     private fun countReservedEffects(db: SQLiteDatabase): Int = db.rawQuery(
-        "SELECT COUNT(*) FROM effects WHERE phase IN (?, ?)",
+        "SELECT COUNT(*) FROM effects WHERE phase IN (?, ?) AND degraded_terminal_code IS NULL",
         arrayOf(BrowserEffectPhase.INTENT.wireValue, BrowserEffectPhase.UNKNOWN.wireValue),
     ).use { if (it.moveToFirst()) it.getInt(0) else MAX_UNCERTAIN_EFFECTS }
 
@@ -966,6 +1468,14 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
     private fun getEffect(db: SQLiteDatabase, requestId: String): BrowserEffectJournalEntry? = db.query(
         "effects", null, "request_id=?", arrayOf(requestId), null, null, null, "1",
     ).use { if (it.moveToFirst()) it.toEffect() else null }
+
+    private fun getReceipt(db: SQLiteDatabase, requestId: String): BrowserJournalReceipt? = db.query(
+        "effects", null, "request_id=?", arrayOf(requestId), null, null, null, "1",
+    ).use { if (it.moveToFirst()) it.toReceipt() else null }
+
+    private fun getCloseReceipt(db: SQLiteDatabase, requestId: String): BrowserJournalReceipt? = db.query(
+        "close_receipts", null, "request_id=?", arrayOf(requestId), null, null, null, "1",
+    ).use { if (it.moveToFirst()) it.toReceipt() else null }
 
     private inline fun <T> SQLiteDatabase.inTransaction(block: (SQLiteDatabase) -> T): T {
         beginTransaction()
@@ -989,6 +1499,14 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
     }
 
     private fun BrowserEffectJournalEntry.toValues() = ContentValues().apply {
+        put("request_id", requestId); put("payload_hmac_sha256", payloadHmacSha256); put("method", method)
+        put("kind", kind.wireValue); put("task_id", taskId); putIdentity(pageIdentity)
+        put("deadline_elapsed", deadlineElapsedMillis); put("boot_id", bootId); put("phase", phase.wireValue)
+        put("created_elapsed", createdElapsedMillis); put("updated_elapsed", updatedElapsedMillis)
+        put("terminal_code", terminalCode); if (terminalExecuted == null) putNull("terminal_executed") else put("terminal_executed", if (terminalExecuted == true) 1 else 0)
+    }
+
+    private fun BrowserEffectJournalEntry.toCloseValues() = ContentValues().apply {
         put("request_id", requestId); put("payload_hmac_sha256", payloadHmacSha256); put("method", method)
         put("kind", kind.wireValue); put("task_id", taskId); putIdentity(pageIdentity)
         put("deadline_elapsed", deadlineElapsedMillis); put("boot_id", bootId); put("phase", phase.wireValue)
@@ -1044,15 +1562,27 @@ internal class BrowserTaskJournal(context: Context) : SQLiteOpenHelper(
         )
     }
 
+    private fun android.database.Cursor.toReceipt(): BrowserJournalReceipt {
+        val degradedIndex = getColumnIndex("degraded_terminal_code")
+        val degraded = if (degradedIndex < 0 || isNull(degradedIndex)) null else getString(degradedIndex)
+        val entry = toEffect()
+        // A degraded receipt keeps an uncertain phase, so the terminal fields stay unset.
+        val normalized = if (degraded != null) {
+            entry.copy(terminalCode = null, terminalExecuted = null)
+        } else entry
+        return BrowserJournalReceipt(normalized, degraded)
+    }
+
     private companion object {
         const val DATABASE_NAME = "browser-task-journal.db"
-        const val DATABASE_VERSION = 5
+        const val DATABASE_VERSION = 6
         const val MAX_ACTIVE_TASKS = 20
         const val MAX_MANAGED_TASKS = 512
         const val DEFAULT_TASK_PAGE_SIZE = 100
         const val MAX_TASK_PAGE_SIZE = 100
         const val MAX_UNCERTAIN_EFFECTS = 128
-        const val MAX_EFFECT_RECORDS = 512
+        const val MAX_EFFECT_RECORDS = 4096
+        const val MAX_CLOSE_RECEIPTS = 512
         const val EFFECT_RETENTION_MILLIS = 24L * 60 * 60 * 1000
         const val OBSERVATION_FRESHNESS_MILLIS = 5_000L
         const val MAX_UNKNOWN_EFFECTS_PER_TASK = 128
