@@ -405,9 +405,9 @@
     <string name="home_metrics_memory">Memory</string>
     <string name="home_metrics_storage">Storage</string>
     <string name="home_update_highlights_title">Update highlights (v%1$s)</string>
-    <string name="home_update_highlights_added">Added:\n1. One-tap export and import of the entire workspace (root/projects): export to the shared area projects-backup, and import by overwrite or merge.</string>
-    <string name="home_update_highlights_fixed">Fixed:\n1. Fixed the credential ledger continuously growing after upgrading DSH to 0.3.0-rc.x, causing crashes and repeated restarts.</string>
-    <string name="home_update_highlights_improved">Improved:\n1. A layer swap failure is no longer reported as a package index failure, and the runtime install log can now be viewed and exported from Diagnostics.</string>
+    <string name="home_update_highlights_added">Added:\n1. New AI sessions default to desktop view (desktop UA + wide layout + fit-to-page), which can be turned off in Page Display settings; user settings apply after the user takes over or the session is reclaimed after idle timeout.</string>
+    <string name="home_update_highlights_fixed">Fixed:\n1. Fixed page link clicks and pop-up/new-window actions not responding; increased the tab limit to 32 and restored reclaimed background tab WebViews on demand.\n2. Fixed the browser staying BUSY and unable to operate after the task receipt/request ledger capacity was exhausted.\n3. Fixed the “DSH Browser Automation” toggle on the Cordis page not switching.\n4. Fixed Fit to page not working on some sites and not applying after toggling and refreshing.\n5. Fixed muted autoplay for web videos and volume keys not adjusting media volume in the browser.</string>
+    <string name="home_update_highlights_improved">Improved:\n1. “Enable advanced debugging” is now enabled by default.</string>
     <string name="home_update_highlights_feedback">Send feedback</string>
     <string name="home_update_highlights_close">Close</string>
     <string name="settings_update_highlights">Update highlights card</string>

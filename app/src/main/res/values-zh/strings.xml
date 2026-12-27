@@ -394,9 +394,9 @@
     <string name="home_metrics_memory">内存</string>
     <string name="home_metrics_storage">存储</string>
     <string name="home_update_highlights_title">版本更新要点（v%1$s）</string>
-    <string name="home_update_highlights_added">新增：\n1. 新增整个工作区（root/projects）一键导出与导入功能：导出到共享区 projects-backup，导入支持覆盖与增量两种方式。</string>
-    <string name="home_update_highlights_fixed">修复：\n1. 修复 DSH 升级 0.3.0-rc.x 后凭证账本持续膨胀、崩溃、反复重启的问题。</string>
-    <string name="home_update_highlights_improved">优化：\n1. 换层失败时不再误报为「软件包索引获取失败」，并新增运行环境安装日志，可在「诊断与日志」查看与导出。</string>
+    <string name="home_update_highlights_added">新增：\n1. AI 新会话默认启用桌面端视图（桌面端 + 宽布局 + 整页适配），可在“页面显示”设置中关闭；用户接管页面或会话空闲回收后按用户设置生效。</string>
+    <string name="home_update_highlights_fixed">修复：\n1. 修复页面内点击链接、弹窗/新窗口无响应的问题；标签上限提升至 32，后台标签 WebView 可按需回收并自动恢复。\n2. 修复任务收据/请求账本容量耗尽后浏览器持续返回 BUSY、无法操作的问题。\n3. 修复 Cordis 页面“DSH 浏览器自动化”开关无法切换的问题。\n4. 修复“整页适配”在部分网站不生效、开关后刷新不生效的问题。\n5. 修复浏览器内网页视频自动播放被静音、音量键未控制媒体音量的问题。</string>
+    <string name="home_update_highlights_improved">优化：\n1. “启用高级调试”默认开启。</string>
     <string name="home_update_highlights_feedback">问题反馈/建议</string>
     <string name="home_update_highlights_close">关闭</string>
     <string name="settings_update_highlights">APP 版本更新要点卡</string>

@@ -313,6 +313,10 @@ internal class BrowserCommandExecutor(
             callback(response(request, "JOURNAL_UNAVAILABLE", false, lifecycle().snapshot()).toString())
             return
         }
+        if (coordinator != null && request.method == BrowserCommandMethod.CLOSE) {
+            admitCloseThenDispatch(request, coordinator, callback)
+            return
+        }
         if (coordinator != null && BrowserTaskCoordinator.shouldAdmitOperation(request)) {
             admitThenDispatch(request, coordinator, callback)
             return
@@ -405,11 +409,15 @@ internal class BrowserCommandExecutor(
                 is BrowserEffectAdmission.Duplicate -> {
                     token?.let { lifecycle().completeOperation(it, false) }
                     preAdmittedTokens.remove(request.requestId)
-                    val code = if (admission.phase == BrowserEffectPhase.UNKNOWN || admission.phase == BrowserEffectPhase.INTENT) "UNKNOWN" else "DUPLICATE_RECEIPT"
-                    callback(response(request, code, if (code == "UNKNOWN") null else false, lifecycle().snapshot(), JSONObject()
-                        .put("receiptPhase", admission.phase.wireValue)
-                        .put("terminalCode", admission.terminalCode ?: JSONObject.NULL)
-                        .put("terminalExecuted", admission.terminalExecuted ?: JSONObject.NULL)).toString())
+                    val uncertain = admission.hasUncertainOutcome()
+                    val code = if (uncertain) "UNKNOWN" else "DUPLICATE_RECEIPT"
+                    if (uncertain) {
+                        BrowserDiagnostics.warn(TAG, "journal_receipt_uncertain:phase=${admission.phase.wireValue}" +
+                            ":outcome=${admission.degradedTerminalCode ?: admission.terminalCode ?: "UNKNOWN"}")
+                    }
+                    // The uncertain outcome carries no payload, so the response data stays empty
+                    // and the receipt details are reported through the log only.
+                    callback(response(request, code, if (uncertain) null else false, lifecycle().snapshot()).toString())
                 }
                 BrowserEffectAdmission.RequestIdConflict -> {
                     token?.let { lifecycle().completeOperation(it, false) }
@@ -417,8 +425,8 @@ internal class BrowserCommandExecutor(
                 }
                 is BrowserEffectAdmission.Full -> {
                     token?.let { lifecycle().completeOperation(it, false) }
-                    callback(response(request, "BUSY", false, lifecycle().snapshot(), JSONObject()
-                        .put("capacity", admission.capacity.name.lowercase(Locale.ROOT))).toString())
+                    BrowserDiagnostics.warn(TAG, "journal_receipts_full:capacity=${admission.capacity.name.lowercase(Locale.ROOT)}")
+                    callback(response(request, "BUSY", false, lifecycle().snapshot()).toString())
                 }
                 is BrowserEffectAdmission.TaskRejected -> {
                     token?.let { lifecycle().completeOperation(it, false) }
@@ -515,6 +523,126 @@ internal class BrowserCommandExecutor(
         }
     }
 
+    /**
+     * Closes the session through its own receipt channel. The reservation is independent of the
+     * general receipt capacity, so a full receipt backlog never keeps the session open, and a
+     * replayed request id never closes the session twice. The receipt is consulted before the
+     * operation token, so a replay of a finished teardown reports the receipt instead of a busy
+     * session that is already closed.
+     */
+    private fun admitCloseThenDispatch(
+        request: BrowserCommandRequest,
+        coordinator: BrowserTaskCoordinator,
+        callback: (String) -> Unit,
+    ) {
+        coordinator.admitClose(request) { admission, digest ->
+            when (admission) {
+                is BrowserEffectAdmission.Duplicate -> {
+                    val uncertain = admission.hasUncertainOutcome()
+                    if (!uncertain) {
+                        callback(response(request, "DUPLICATE_RECEIPT", false, lifecycle().snapshot()).toString())
+                        return@admitClose
+                    }
+                    BrowserDiagnostics.warn(TAG, "close_receipt_uncertain:phase=${admission.phase.wireValue}" +
+                        ":outcome=${admission.degradedTerminalCode ?: admission.terminalCode ?: "UNKNOWN"}")
+                    // The teardown may never have completed, so it runs again. It is idempotent,
+                    // because an already closed session stays closed.
+                    runCloseTeardown(request, coordinator, digest, callback, uncertain = true)
+                }
+                BrowserEffectAdmission.NewIntent -> runCloseTeardown(request, coordinator, digest, callback)
+                BrowserEffectAdmission.RequestIdConflict -> {
+                    callback(response(request, "REQUEST_ID_CONFLICT", false, lifecycle().snapshot()).toString())
+                }
+                is BrowserEffectAdmission.Full -> {
+                    BrowserDiagnostics.warn(TAG, "close_receipts_full:capacity=${admission.capacity.name.lowercase(Locale.ROOT)}")
+                    // The teardown still runs, so a full receipt table never keeps the session open.
+                    runCloseTeardown(request, coordinator, digest, callback)
+                }
+                is BrowserEffectAdmission.TaskRejected -> {
+                    callback(response(request, admission.code, false, lifecycle().snapshot()).toString())
+                }
+            }
+        }
+    }
+
+    /** Runs the session teardown under a fresh operation token. */
+    private fun runCloseTeardown(
+        request: BrowserCommandRequest,
+        coordinator: BrowserTaskCoordinator,
+        digest: String,
+        callback: (String) -> Unit,
+    ) {
+        runCloseTeardown(request, coordinator, digest, callback, uncertain = false)
+    }
+
+    /**
+     * Runs the session teardown under a fresh operation token. An uncertain receipt reports an
+     * unknown outcome, because the previous teardown may or may not have taken effect.
+     */
+    private fun runCloseTeardown(
+        request: BrowserCommandRequest,
+        coordinator: BrowserTaskCoordinator,
+        digest: String,
+        callback: (String) -> Unit,
+        uncertain: Boolean,
+    ) {
+        val token = beginAiOperation(request)
+        if (token == null) {
+            callback(response(request, "BUSY_OR_STALE", false, lifecycle().snapshot()).toString())
+            return
+        }
+        dispatchClose(request, token) { raw, executed ->
+            when {
+                uncertain -> callback(response(request, "UNKNOWN", null, lifecycle().snapshot()).toString())
+                executed -> coordinator.finishClose(request.requestId, digest, raw, callback)
+                else -> {
+                    // The teardown was refused before it ran, so the receipt stays open and a
+                    // later attempt with the same request id can still close the session.
+                    BrowserDiagnostics.warn(TAG, "close_receipt_not_finalized:requestId=${request.requestId}")
+                    callback(raw)
+                }
+            }
+        }
+    }
+
+    /**
+     * Runs the session teardown under the reserved operation token. The token is registered before
+     * the dispatch, so the teardown reuses it instead of requesting a second operation. The outcome
+     * reports whether the teardown actually ran, so a refusal before the dispatch is not persisted
+     * as a confirmed result.
+     */
+    private fun dispatchClose(
+        request: BrowserCommandRequest,
+        token: BrowserOperationToken,
+        onOutcome: (raw: String, executed: Boolean) -> Unit,
+    ) {
+        val current = currentTaskContext()
+        val authorized = current.active && current.automationEnabled && current.ownerIsAi &&
+            SystemClock.elapsedRealtime() < request.deadlineAtElapsedMillis
+        if (!authorized) {
+            lifecycle().completeOperation(token, false)
+            preAdmittedTokens.remove(request.requestId)
+            val denied = response(request, closeDenialCode(request), false, lifecycle().snapshot()).toString()
+            onOutcome(denied, false)
+            return
+        }
+        preAdmittedTokens[request.requestId] = token
+        val delivered = AtomicBoolean(false)
+        dispatchParsedRequest(request) { raw ->
+            if (!delivered.compareAndSet(false, true)) return@dispatchParsedRequest
+            preAdmittedTokens.remove(request.requestId)
+            val result = runCatching { JSONObject(raw) }.getOrNull()
+            val accepted = result?.optString("code") == "OK" && result.opt("executed") == true
+            lifecycle().completeOperation(token, accepted)
+            publishSnapshot(lifecycle().snapshot())
+            onOutcome(raw, accepted)
+        }
+    }
+
+    /** The reason a session teardown was refused before it ran. */
+    private fun closeDenialCode(request: BrowserCommandRequest): String =
+        if (SystemClock.elapsedRealtime() >= request.deadlineAtElapsedMillis) "DEADLINE_EXPIRED" else "STALE_SESSION"
+
     private fun currentTaskContext(): BrowserTaskLiveContext {
         val snapshot = lifecycle().snapshot()
         val pageId = activePageId()
@@ -568,6 +696,26 @@ internal class BrowserCommandExecutor(
     }
     internal fun hasBrowserEventExpectation(pageId: String, kind: String): Boolean =
         eventCoordinator.hasBoundExpectation(pageId, kind)
+
+    /**
+     * Every page a live browser event subscription still refers to. The page set uses this to keep
+     * a subscribed page alive; it covers every event kind, not only the one-shot kinds.
+     */
+    internal fun eventSubscribedPageIds(): Set<String> = eventCoordinator.subscribedPageIds()
+
+    /**
+     * Every page a live AI task or observation still refers to. It covers the page of the current
+     * task context and the page of the latest observation, so a page that is neither observed nor
+     * part of the active task is never reported.
+     */
+    internal fun observedPageIds(): Set<String> {
+        val pages = LinkedHashSet<String>()
+        currentTaskContext().identity?.pageId?.let { pages.add(it) }
+        // An observation reference only counts while it still points at the active page, the same
+        // invariant the node reference resolution enforces.
+        referencePageId?.takeIf { it == activePageId() }?.let { pages.add(it) }
+        return pages
+    }
 
     internal fun claimBrowserEventExpectation(pageId: String, kind: String): BrowserEventCoordinator.OneShotClaim? {
         val identity = currentEventIdentity(pageId) ?: return null
@@ -2847,6 +2995,7 @@ internal class BrowserCommandExecutor(
     }
 
     private companion object {
+        const val TAG = "BrowserExecutor"
         val ERROR_CODES = setOf("DEADLINE_INVALID", "UNSUPPORTED_METHOD")
         val CODE_PATTERN = Regex("[A-Z][A-Z0-9_]{0,63}")
         const val SAME_DOCUMENT_BACK_VERIFY_MILLIS = 1_500L

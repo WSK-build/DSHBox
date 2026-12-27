@@ -272,10 +272,83 @@ class BrowserEventCoordinatorTest {
             is BrowserEventCoordinator.ArmResult.Full)
     }
 
-    private fun identity() = BrowserEventCoordinator.Identity(
+    @Test
+    fun everyEventKindReportsItsSubscribedPage() {
+        val coordinator = FakeClock().coordinator()
+        val kinds = listOf(
+            "navigation_started",
+            "navigation_finished",
+            "navigation_failed",
+            "new_window",
+            "download",
+            "javascript_dialog",
+        )
+        kinds.forEachIndexed { index, kind ->
+            val page = identity(pageId = "page_$index")
+            val armed = coordinator.arm("task_$index", page, 1, setOf(kind), 1000)
+                as BrowserEventCoordinator.ArmResult.Created
+            // An armed but not yet bound subscription already protects its page.
+            assertTrue(page.pageId in coordinator.subscribedPageIds())
+            coordinator.bindAction(armed.subscription.id, armed.subscription.nonce, "task_$index", page, "req_$index", setOf(kind))
+            assertTrue(page.pageId in coordinator.subscribedPageIds())
+        }
+        assertEquals(kinds.indices.map { "page_$it" }.toSet(), coordinator.subscribedPageIds())
+    }
+
+    @Test
+    fun aRemovedSubscriptionNoLongerProtectsItsPage() {
+        val coordinator = FakeClock().coordinator()
+        val armed = coordinator.arm("task_a", identity(), 1, setOf("navigation_started"), 1000)
+            as BrowserEventCoordinator.ArmResult.Created
+        assertTrue("page_a" in coordinator.subscribedPageIds())
+
+        coordinator.cancel(armed.subscription.id, "task_a")
+
+        assertFalse("page_a" in coordinator.subscribedPageIds())
+        assertTrue(coordinator.subscribedPageIds().isEmpty())
+    }
+
+    @Test
+    fun anExpiredSubscriptionNoLongerProtectsItsPage() {
+        val clock = FakeClock()
+        val coordinator = clock.coordinator()
+        coordinator.arm("task_a", identity(), 1, setOf("navigation_failed"), 500)
+        assertTrue("page_a" in coordinator.subscribedPageIds())
+
+        clock.advanceTo(2000)
+
+        assertTrue(coordinator.subscribedPageIds().isEmpty())
+    }
+
+    @Test
+    fun aTerminalSubscriptionNoLongerProtectsItsPage() {
+        val coordinator = FakeClock().coordinator()
+        val armed = coordinator.arm("task_a", identity(), 1, setOf("javascript_dialog"), 1000)
+            as BrowserEventCoordinator.ArmResult.Created
+        val sub = armed.subscription
+        coordinator.bindAction(sub.id, sub.nonce, "task_a", identity(), "req_a", setOf("javascript_dialog"))
+        assertTrue("page_a" in coordinator.subscribedPageIds())
+
+        coordinator.publishForPage("javascript_dialog", "page_a", identity(), JSONObject(), terminal = true)
+
+        assertTrue(coordinator.subscribedPageIds().isEmpty())
+    }
+
+    @Test
+    fun anInvalidatedPageNoLongerProtectsItself() {
+        val coordinator = FakeClock().coordinator()
+        coordinator.arm("task_a", identity(), 1, setOf("navigation_started"), 1000)
+        assertTrue("page_a" in coordinator.subscribedPageIds())
+
+        coordinator.invalidatePage("page_a")
+
+        assertTrue(coordinator.subscribedPageIds().isEmpty())
+    }
+
+    private fun identity(pageId: String = "page_a") = BrowserEventCoordinator.Identity(
         sessionGeneration = 10,
         controlGeneration = 20,
-        pageId = "page_a",
+        pageId = pageId,
         documentGeneration = 30,
         navigationId = 40,
     )

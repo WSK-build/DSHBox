@@ -22,6 +22,7 @@ internal class BrowserTaskCoordinatorHostStore(
 ) : BrowserTaskCoordinatorStore {
     private val tasks = LinkedHashMap<String, BrowserTaskRecord>()
     private val effects = LinkedHashMap<String, BrowserEffectJournalEntry>()
+    private val closeEffects = LinkedHashMap<String, BrowserEffectJournalEntry>()
     private val verifications = mutableMapOf<String, BrowserUserEffectChoice>()
     private var closed = false
 
@@ -262,7 +263,7 @@ internal class BrowserTaskCoordinatorHostStore(
                     return BrowserEffectAdmission.TaskRejected("TASK_BUDGET_EXHAUSTED")
             }
         }
-        if (effects.size >= 512) return BrowserEffectAdmission.Full(BrowserJournalCapacity.TOTAL_RECEIPTS)
+        if (effects.size >= MAX_EFFECT_RECORDS) return BrowserEffectAdmission.Full(BrowserJournalCapacity.TOTAL_RECEIPTS)
         effects[entry.requestId] = entry
         if (task != null && entry.method != "task") {
             val used = task.operationsUsed + 1
@@ -274,6 +275,45 @@ internal class BrowserTaskCoordinatorHostStore(
             )
         }
         BrowserEffectAdmission.NewIntent
+    }
+
+    override fun reserveCloseEffect(entry: BrowserEffectJournalEntry): BrowserEffectAdmission = synchronized(this) {
+        val prior = closeEffects[entry.requestId] ?: effects[entry.requestId]
+        if (prior != null) {
+            return if (prior.payloadHmacSha256 == entry.payloadHmacSha256 &&
+                prior.method == entry.method && prior.kind == entry.kind && prior.taskId == entry.taskId
+            ) {
+                BrowserEffectAdmission.Duplicate(prior.phase, prior.terminalCode, prior.terminalExecuted)
+            } else BrowserEffectAdmission.RequestIdConflict
+        }
+        if (entry.phase != BrowserEffectPhase.INTENT) return BrowserEffectAdmission.RequestIdConflict
+        if (closeEffects.size >= MAX_CLOSE_RECEIPTS) {
+            val oldest = closeEffects.values.minByOrNull { it.updatedElapsedMillis }
+            if (oldest != null) closeEffects.remove(oldest.requestId)
+        }
+        closeEffects[entry.requestId] = entry
+        BrowserEffectAdmission.NewIntent
+    }
+
+    override fun finishCloseEffect(
+        requestId: String,
+        payloadHmacSha256: String,
+        terminalCode: String?,
+        executed: Boolean?,
+        nowElapsedMillis: Long,
+    ): Boolean = synchronized(this) {
+        val prior = closeEffects[requestId] ?: return false
+        if (prior.payloadHmacSha256 != payloadHmacSha256 || prior.phase != BrowserEffectPhase.INTENT) return false
+        // Only a teardown that executed can be confirmed.
+        val confirmed = nowElapsedMillis < prior.deadlineElapsedMillis &&
+            terminalCode == CLOSE_CONFIRMED_CODE && executed == true
+        closeEffects[requestId] = prior.copy(
+            phase = if (confirmed) BrowserEffectPhase.CONFIRMED else BrowserEffectPhase.UNKNOWN,
+            terminalCode = if (confirmed) terminalCode else null,
+            terminalExecuted = if (confirmed) executed else null,
+            updatedElapsedMillis = nowElapsedMillis,
+        )
+        true
     }
 
     override fun finishEffect(
@@ -533,4 +573,9 @@ internal class BrowserTaskCoordinatorHostStore(
     }
 
     private fun nowWall(): Long = System.currentTimeMillis()
+
+    private companion object {
+        const val MAX_EFFECT_RECORDS = 4096
+        const val MAX_CLOSE_RECEIPTS = 512
+    }
 }

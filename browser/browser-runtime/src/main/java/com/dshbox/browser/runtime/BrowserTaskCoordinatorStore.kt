@@ -80,6 +80,14 @@ internal interface BrowserTaskCoordinatorStore {
         nowElapsedMillis: Long,
     ): Boolean
     fun reserveEffect(entry: BrowserEffectJournalEntry): BrowserEffectAdmission
+    fun reserveCloseEffect(entry: BrowserEffectJournalEntry): BrowserEffectAdmission
+    fun finishCloseEffect(
+        requestId: String,
+        payloadHmacSha256: String,
+        terminalCode: String?,
+        executed: Boolean?,
+        nowElapsedMillis: Long,
+    ): Boolean
     fun finishEffect(
         requestId: String,
         payloadHmacSha256: String,

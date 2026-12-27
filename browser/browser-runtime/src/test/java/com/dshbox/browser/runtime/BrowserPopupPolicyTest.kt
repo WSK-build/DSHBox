@@ -33,8 +33,16 @@ class BrowserPopupPolicyTest {
     @Test
     fun rejectsUnownedOrOverLimitPopupRequests() {
         assertRejected(owner = BrowserOwner.NONE, automationEnabled = true, activePage = true, hasExpectedClaim = true, userGesture = true)
-        assertRejected(owner = BrowserOwner.AI, automationEnabled = true, activePage = true, hasExpectedClaim = true, pageCount = 4)
-        assertRejected(owner = BrowserOwner.HUMAN, automationEnabled = false, activePage = true, userGesture = true, pageCount = 4)
+        assertRejected(owner = BrowserOwner.AI, automationEnabled = true, activePage = true, hasExpectedClaim = true, pageCount = 32)
+        assertRejected(owner = BrowserOwner.HUMAN, automationEnabled = false, activePage = true, userGesture = true, pageCount = 32)
+    }
+
+    @Test
+    fun aHumanPopupIsStillAllowedWellBeyondTheOldFourTabCeiling() {
+        assertEquals(
+            BrowserPopupDecision.HUMAN_USER_GESTURE,
+            decide(owner = BrowserOwner.HUMAN, automationEnabled = false, activePage = true, userGesture = true, pageCount = 31),
+        )
     }
 
     private fun assertRejected(

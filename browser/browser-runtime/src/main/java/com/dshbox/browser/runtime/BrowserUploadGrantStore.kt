@@ -1,5 +1,6 @@
 package com.dshbox.browser.runtime
 
+import android.os.SystemClock
 import com.dshbox.browser.api.BrowserTaskPageIdentity
 import java.util.UUID
 
@@ -72,6 +73,15 @@ internal class BrowserUploadGrantStore {
     @Synchronized fun readyForPage(identity: BrowserTaskPageIdentity, nowMillis: Long): BrowserUploadGrant? {
         prune(nowMillis)
         return grants.values.firstOrNull { it.identity == identity && it.state == BrowserUploadGrantState.READY }
+    }
+
+    /**
+     * Every grant that still references the page, in any state. The page set uses this to keep a
+     * granted tab alive while its upload flow is still open.
+     */
+    @Synchronized fun grantsForPage(pageId: String): List<BrowserUploadGrant> {
+        prune(SystemClock.elapsedRealtime())
+        return grants.values.filter { it.identity.pageId == pageId }.toList()
     }
 
     @Synchronized fun waitingForPage(identity: BrowserTaskPageIdentity, nowMillis: Long): BrowserUploadGrant? {

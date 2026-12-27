@@ -95,6 +95,30 @@ class BrowserRequestLedgerTest {
     }
 
     @Test
+    fun expiredUnknownTombstoneIsEvictedUnderCapacityPressure() {
+        val ledger = BrowserRequestLedger<String>(unknownCapacity = 1, unknownRetentionMillis = 50L)
+        val first = newEntry(ledger, "expired-unknown", 100L)
+        ledger.complete(first, response("expired-unknown", "UNKNOWN", null), 101L)
+        assertTrue(ledger.claim("blocked", "blocked", 100_000L, "new", 102L)
+            is BrowserRequestLedger.Claim.Full)
+        assertTrue(ledger.claim("blocked", "blocked", 100_000L, "new", 151L)
+            is BrowserRequestLedger.Claim.New)
+    }
+
+    @Test
+    fun unexpiredUnknownTombstoneIsNeverEvictedUnderCapacityPressure() {
+        val ledger = BrowserRequestLedger<String>(unknownCapacity = 1, unknownRetentionMillis = 60_000L)
+        val first = newEntry(ledger, "live-unknown", 100L)
+        ledger.complete(first, response("live-unknown", "UNKNOWN", null), 101L)
+        repeat(10) { index ->
+            assertTrue(ledger.claim("blocked_$index", "blocked_$index", 100_000L, "new", 1_000L + index)
+                is BrowserRequestLedger.Claim.Full)
+        }
+        assertTrue(ledger.claim("live-unknown", "live-unknown", 100_000L, "duplicate", 1_100L)
+            is BrowserRequestLedger.Claim.ExistingComplete)
+    }
+
+    @Test
     fun pendingRequestsReserveUnknownSlotsAndAllCanBecomeRetainedTombstones() {
         val ledger = BrowserRequestLedger<String>(capacity = 512, unknownCapacity = 128,
             unknownRetentionMillis = 10_000L)

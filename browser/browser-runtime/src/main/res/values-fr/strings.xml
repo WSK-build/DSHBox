@@ -142,7 +142,7 @@
     <string name="browser_pages_title">Pages</string>
     <string name="browser_pages_untitled">Page sans titre</string>
     <string name="browser_pages_close">Fermer la page</string>
-    <string name="browser_pages_limit">Vous pouvez garder jusqu’à 4 pages ouvertes.</string>
+    <string name="browser_pages_limit">Vous pouvez garder jusqu’à 32 pages ouvertes.</string>
     <string name="browser_pages_last">Au moins une page doit rester ouverte.</string>
     <string name="browser_pages_busy">Attendez la fin de l’action Browser en cours.</string>
     <string name="browser_menu_downloads">Téléchargements</string>
@@ -292,6 +292,7 @@ Code de diagnostic : %2$s</string>
     <string name="browser_rendering_device">Largeur de l’appareil</string>
     <string name="browser_rendering_wide">Disposition large</string>
     <string name="browser_rendering_overview">Adapter la page entière</string>
+    <string name="browser_rendering_ai_desktop_default">Utiliser le bureau et la mise en page large par défaut pour les nouvelles sessions IA</string>
     <string name="browser_rendering_text_scale">Taille du texte : %1$d%%</string>
     <string name="browser_rendering_note">Ces réglages concernent les pages actuelles et nouvelles. Rechargez pour tout appliquer ; les formulaires non envoyés peuvent être perdus. Les profils améliorent la compatibilité sans contourner les restrictions du site.</string>
     <string name="browser_rendering_save_uncertain">Les réglages n’ont pas pu être enregistrés durablement et peuvent être perdus au redémarrage.</string>

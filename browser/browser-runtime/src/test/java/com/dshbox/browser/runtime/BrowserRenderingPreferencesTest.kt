@@ -37,6 +37,49 @@ class BrowserRenderingPreferencesTest {
         assertEquals(BrowserRenderingSettings(), BrowserRenderingPreferences.read(MemoryPreferences(memory.disk).preferences))
     }
 
+    @Test fun theAiSessionPresetIsEnabledWhenTheKeyIsMissing() {
+        val memory = MemoryPreferences(emptyMap())
+        assertTrue(BrowserRenderingPreferences.readAiDesktopDefault(memory.preferences))
+    }
+
+    @Test fun theAiSessionPresetSurvivesAWriteAndRead() {
+        val memory = MemoryPreferences(emptyMap())
+        assertTrue(BrowserRenderingPreferences.writeAiDesktopDefault(memory.preferences, false))
+        assertFalse(BrowserRenderingPreferences.readAiDesktopDefault(memory.preferences))
+        assertFalse(BrowserRenderingPreferences.readAiDesktopDefault(MemoryPreferences(memory.disk).preferences))
+
+        assertTrue(BrowserRenderingPreferences.writeAiDesktopDefault(memory.preferences, true))
+        assertTrue(BrowserRenderingPreferences.readAiDesktopDefault(memory.preferences))
+    }
+
+    @Test fun aMalformedAiSessionPresetValueFallsBackToEnabled() {
+        val memory = MemoryPreferences(mapOf(
+            BrowserRenderingPreferences.KEY_AI_DESKTOP_DEFAULT to "false",
+        ))
+        assertTrue(BrowserRenderingPreferences.readAiDesktopDefault(memory.preferences))
+    }
+
+    @Test fun aFailedAiSessionPresetWriteIsReportedAsNotDurable() {
+        val memory = MemoryPreferences(emptyMap(), commitResult = false)
+        assertFalse(BrowserRenderingPreferences.writeAiDesktopDefault(memory.preferences, false))
+        assertTrue(BrowserRenderingPreferences.readAiDesktopDefault(MemoryPreferences(memory.disk).preferences))
+    }
+
+    @Test fun theAiSessionPresetIsIndependentOfTheRenderFieldsAndTheRevision() {
+        val memory = MemoryPreferences(emptyMap())
+        val policy = BrowserRenderingSettings(
+            BrowserRenderingSettings.UserAgentMode.DESKTOP,
+            BrowserRenderingSettings.LayoutWidthMode.WIDE,
+            true, 150, 4,
+        )
+        assertTrue(BrowserRenderingPreferences.write(memory.preferences, policy))
+        assertTrue(BrowserRenderingPreferences.writeAiDesktopDefault(memory.preferences, false))
+
+        assertEquals(policy, BrowserRenderingPreferences.read(memory.preferences))
+        assertFalse(BrowserRenderingPreferences.readAiDesktopDefault(memory.preferences))
+        assertTrue(memory.values.containsKey(BrowserRenderingPreferences.KEY_AI_DESKTOP_DEFAULT))
+    }
+
     private class MemoryPreferences(initial: Map<String, Any>, private val commitResult: Boolean = true) {
         val values = initial.toMutableMap()
         var disk: Map<String, Any> = initial.toMap()

@@ -32,7 +32,7 @@ import com.dshbox.app.ui.IssueFeedbackDialog
  * 安装（lastShown 缺省 0）也展示一次；点「关闭」写回当前 versionCode，
  * 本版本不再出现，下个版本重新展示一次。
  *
- * 当前版本只展示修复要点，文案随版本更新在 strings.xml 里维护；尾部保留
+ * 要点按新增、修复、优化分段展示，文案由版本资源提供；尾部保留
  * 问题反馈入口（先弹设置页同款引导窗 [IssueFeedbackDialog]，确认后才跳转）。
  * 视觉与首页其它卡一致：`shapes.large` 圆角 + outlineVariant 描边 + 20dp 内边距。
  */
@@ -54,7 +54,9 @@ internal fun UpdateHighlightsCard(onDismiss: () -> Unit) {
                 text = stringResource(R.string.home_update_highlights_title, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.titleMedium,
             )
+            HighlightRow(textRes = R.string.home_update_highlights_added)
             HighlightRow(textRes = R.string.home_update_highlights_fixed)
+            HighlightRow(textRes = R.string.home_update_highlights_improved)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,

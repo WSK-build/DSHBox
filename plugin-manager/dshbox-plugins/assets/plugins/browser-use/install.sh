@@ -37,9 +37,10 @@ done
 "$NODE" --check "$SRC/lib/client.js"
 "$NODE" --check "$SRC/lib/tools.js"
 
-if "$NODE" - "$PKGJSON" "$PKG_DIR" "$PKG" "$LEGACY_DIR" "$LEGACY_PKG" <<'NODE'
+if "$NODE" - "$PKGJSON" "$PKG_DIR" "$PKG" "$LEGACY_DIR" "$LEGACY_PKG" "$SRC" <<'NODE'
 const fs = require('node:fs')
-const [manifestPath, packageDir, packageName, legacyDir, legacyName] = process.argv.slice(2)
+const path = require('node:path')
+const [manifestPath, packageDir, packageName, legacyDir, legacyName, srcDir] = process.argv.slice(2)
 function readOwnerNoFollow(file) {
   const noFollow = fs.constants.O_NOFOLLOW
   const before = fs.lstatSync(file)
@@ -55,16 +56,117 @@ function readOwnerNoFollow(file) {
     return owner
   } finally { fs.closeSync(fd) }
 }
+function lstatOrNull(file) {
+  try { return fs.lstatSync(file) } catch (error) {
+    if (error && error.code === 'ENOENT') return null
+    throw error
+  }
+}
+// 包目录有四种形态：普通真实目录；pnpm isolated linker 留下的符号链接（指向暂存源
+// 或 node_modules/.pnpm 内的物化副本）；指向空处的坏链接；以及不存在。前两种需要
+// 验证归属；坏链接不指向任何内容，可直接替换（发布时会被挪进事务备份）。
+// 符号链接的指向按 inode 判定：同一目录可能以大小写或 8.3 短名两种写法出现，
+// 按路径字符串比较会把合法的 pnpm 布局误判成外部指向。
+function sameEntry(left, right) {
+  try {
+    const a = fs.statSync(left)
+    const b = fs.statSync(right)
+    return a.dev === b.dev && a.ino === b.ino
+  } catch { return false }
+}
+function isInsideDir(baseDir, targetDir) {
+  let current = targetDir
+  for (;;) {
+    if (sameEntry(baseDir, current)) return true
+    const parent = path.dirname(current)
+    if (parent === current) return false
+    current = parent
+  }
+}
+function inspectPackageDir(dir) {
+  const st = lstatOrNull(dir)
+  if (!st) return { state: 'absent' }
+  if (st.isSymbolicLink()) {
+    let resolved
+    try { resolved = fs.realpathSync(dir) } catch { return { state: 'broken' } }
+    const allowed = sameEntry(srcDir, resolved) ||
+      isInsideDir(path.join(path.dirname(manifestPath), 'node_modules', '.pnpm'), resolved)
+    return allowed ? { state: 'present', real: resolved } : { state: 'foreign' }
+  }
+  if (!st.isDirectory()) return { state: 'invalid' }
+  try { return { state: 'present', real: fs.realpathSync(dir) } } catch { return { state: 'invalid' } }
+}
+// 身份兜底：canonical 标记确实缺失时，判断这个目录是不是本插件物化出来的副本。
+// 判定用**整棵目录的内容**（源插件目录 vs 目标真实目录：普通文件集合、目录集合与
+// 每个文件字节），只比 package.json 的话，package.json 相同但夹带额外文件或目录的
+// 外来目录会被误判成自己的。
+// 身份校验需要暂存源在场（app 每次开关前都会重新铺设暂存树），源不在就一律拒绝。
+// 标记存在但不可用时**不做**兜底。
+function collectTree(root, skipFile) {
+  const files = new Map()
+  const dirs = new Set()
+  const walk = (dir, prefix) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? prefix + '/' + entry.name : entry.name
+      const full = path.join(dir, entry.name)
+      if (entry.isSymbolicLink()) throw new Error('symbolic link in package tree')
+      if (entry.isDirectory()) {
+        dirs.add(rel)
+        walk(full, rel)
+        continue
+      }
+      if (!entry.isFile()) throw new Error('special file in package tree')
+      if (skipFile(rel)) continue
+      files.set(rel, full)
+    }
+  }
+  walk(root, '')
+  return { files, dirs }
+}
+function identityMatches(realDir, manifest, name, source) {
+  try {
+    if (!source) return false
+    const deps = manifest && manifest.dependencies
+    if (!deps || typeof deps !== 'object' || Array.isArray(deps)) return false
+    if (deps[name] !== 'file:' + source) return false
+    // 只忽略根部的那两个所有权标记（当前标记与旧版遗留标记）：正是它们缺失才走到这里。
+    // 其余文件与目录（含隐藏的）一律参与比对，多一个空目录或少一个文件都不算同一个包。
+    const skip = (rel) => rel === 'browser-use-install.json' || rel === '.browser-use-install.json'
+    const src = collectTree(source, skip)
+    const dst = collectTree(realDir, skip)
+    if (src.files.size !== dst.files.size) return false
+    if (src.dirs.size !== dst.dirs.size) return false
+    for (const dir of src.dirs) if (!dst.dirs.has(dir)) return false
+    for (const [rel, srcPath] of src.files) {
+      const dstPath = dst.files.get(rel)
+      if (!dstPath) return false
+      if (!fs.readFileSync(srcPath).equals(fs.readFileSync(dstPath))) return false
+    }
+    return true
+  } catch { return false }
+}
 let manifest
 try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) } catch { process.exit(10) }
 const bundles = manifest && manifest.dsh && manifest.dsh.profile && manifest.dsh.profile.bundles
 if (!Array.isArray(bundles)) process.exit(11)
-if (fs.existsSync(packageDir)) {
-  const st = fs.lstatSync(packageDir)
-  if (!st.isDirectory() || st.isSymbolicLink()) process.exit(12)
-  let owner
-  try { owner = readOwnerNoFollow(packageDir + '/.browser-use-install.json') } catch { process.exit(13) }
-  if (!owner || owner.package !== packageName) process.exit(14)
+const target = inspectPackageDir(packageDir)
+if (target.state === 'present') {
+  // 源包自带的非隐藏所有权标记由 pnpm 物化时原样保留，是唯一权威标记。
+  const markerPath = path.join(target.real, 'browser-use-install.json')
+  let owner = null
+  let missing = false
+  try { owner = readOwnerNoFollow(markerPath) } catch { missing = lstatOrNull(markerPath) === null }
+  if (owner) {
+    if (owner.package !== packageName || owner.format !== 1) process.exit(14)
+  } else if (!missing) {
+    process.exit(13)
+  } else if (!identityMatches(target.real, manifest, packageName, srcDir)) {
+    process.exit(13)
+  }
+} else if (target.state === 'broken') {
+  // 坏链接不指向任何内容，不构成所有权问题：发布时它会被挪进事务备份后替换掉。
+} else if (target.state !== 'absent') {
+  process.exit(12)
 }
 if (fs.existsSync(legacyDir)) {
   const st = fs.lstatSync(legacyDir)
@@ -125,12 +227,17 @@ cleanup() {
   trap - EXIT INT TERM
   if [ "$rc" -ne 0 ]; then
     if [ "$PUBLISHED" -eq 1 ]; then rm -rf -- "$PKG_DIR" || true; fi
-    if [ "$BACKED_UP" -eq 1 ] && [ -e "$BACKUP" ]; then mv -- "$BACKUP" "$PKG_DIR" || echo "Browser adapter: previous package remains at its transaction backup" >&2; fi
+    if [ "$BACKED_UP" -eq 1 ] && { [ -e "$BACKUP" ] || [ -L "$BACKUP" ]; }; then mv -- "$BACKUP" "$PKG_DIR" || echo "Browser adapter: previous package remains at its transaction backup" >&2; fi
     if [ -e "$JSON_BACKUP" ]; then mv -- "$JSON_BACKUP" "$PKGJSON" || echo "Browser adapter: package.json backup remains for recovery" >&2; fi
     if [ "$LEGACY_MOVED" -eq 1 ] && [ -e "$LEGACY_BACKUP" ]; then mv -- "$LEGACY_BACKUP" "$LEGACY_DIR" || echo "Browser adapter: legacy package remains at its transaction backup" >&2; fi
     echo "Browser adapter: installation failed; previous package state was restored where possible" >&2
   else
-    [ ! -e "$BACKUP" ] || rm -rf -- "$BACKUP" || echo "Browser adapter: stale owned backup remains" >&2
+    # 备份可能是坏链接（`rm -rf` 会跟进目标），只摘链接本身。
+    if [ -L "$BACKUP" ]; then
+      rm -f -- "$BACKUP" || echo "Browser adapter: stale owned backup remains" >&2
+    else
+      [ ! -e "$BACKUP" ] || rm -rf -- "$BACKUP" || echo "Browser adapter: stale owned backup remains" >&2
+    fi
     [ ! -e "$LEGACY_BACKUP" ] || rm -rf -- "$LEGACY_BACKUP" || echo "Browser adapter: migrated legacy package backup remains" >&2
     [ ! -e "$JSON_BACKUP" ] || rm -f -- "$JSON_BACKUP" || true
   fi
@@ -142,19 +249,24 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 cp -R -- "$SRC" "$STAGE"
-cp -- "$STAGE/browser-use-install.json" "$STAGE/.browser-use-install.json"
-[ -s "$STAGE/package.json" ] && [ -s "$STAGE/cordis.patch.yml" ] || fail "staged adapter failed its inventory check"
-"$NODE" - "$STAGE/package.json" "$PKG" <<'NODE'
+[ -s "$STAGE/package.json" ] && [ -s "$STAGE/cordis.patch.yml" ] && [ -s "$STAGE/browser-use-install.json" ] || fail "staged adapter failed its inventory check"
+"$NODE" - "$STAGE/package.json" "$PKG" "$STAGE/browser-use-install.json" <<'NODE'
 const fs = require('node:fs')
-const [file, expected] = process.argv.slice(2)
+const [file, expected, markerFile] = process.argv.slice(2)
 try {
   const p = JSON.parse(fs.readFileSync(file, 'utf8'))
   if (p.name !== expected || p.dsh?.bundle?.patch !== './cordis.patch.yml') process.exit(1)
 } catch { process.exit(1) }
+try {
+  const st = fs.lstatSync(markerFile)
+  if (!st.isFile() || st.isSymbolicLink()) process.exit(1)
+  const marker = JSON.parse(fs.readFileSync(markerFile, 'utf8'))
+  if (!marker || marker.package !== expected || marker.format !== 1) process.exit(1)
+} catch { process.exit(1) }
 NODE
 
 cp -p -- "$PKGJSON" "$JSON_BACKUP"
-if [ -e "$PKG_DIR" ]; then
+if [ -e "$PKG_DIR" ] || [ -L "$PKG_DIR" ]; then
   mv -- "$PKG_DIR" "$BACKUP"
   BACKED_UP=1
 fi

@@ -313,6 +313,19 @@ internal class BrowserEventCoordinator(
             kind !in it.publishedOneShotKinds && it.oneShotClaims[kind]?.isValid() != true
     }
 
+    /**
+     * Every page a live subscription still refers to, over all event kinds. A subscription that was
+     * armed but not bound yet counts as well: the page set uses this to keep a subscribed page
+     * alive while its subscription waits for its event.
+     */
+    fun subscribedPageIds(): Set<String> {
+        prune()
+        return subscriptions.values
+            .filter { !it.terminal }
+            .map { it.identity.pageId }
+            .toSet()
+    }
+
     fun claimOneShotExpectation(pageId: String, kind: String, identity: Identity): OneShotClaim? {
         prune()
         if (kind !in ONE_SHOT_KINDS || identity.pageId != pageId) return null

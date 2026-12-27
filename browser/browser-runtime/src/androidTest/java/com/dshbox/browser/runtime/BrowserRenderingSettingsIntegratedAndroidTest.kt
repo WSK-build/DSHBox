@@ -108,9 +108,10 @@ class BrowserRenderingSettingsIntegratedAndroidTest {
 
     private fun assertRebuiltPanelShowsPersistedValues(preferences: android.content.SharedPreferences) {
         val body = newBody()
-        BrowserRenderingSettingsPanel.addTo(body, context, 0, BrowserRenderingPreferences.read(preferences)) { _, _ ->
-            throw AssertionError("a rebuilt panel must not report a change on its own")
-        }
+        BrowserRenderingSettingsPanel.addTo(body, context, 0, BrowserRenderingPreferences.read(preferences),
+            change = { _, _ ->
+                throw AssertionError("a rebuilt panel must not report a change on its own")
+            })
         layout(body)
         val agent = radioGroups(body)[0]
         val layoutGroup = radioGroups(body)[1]
@@ -118,6 +119,53 @@ class BrowserRenderingSettingsIntegratedAndroidTest {
         assertEquals(listOf("device"), checkedTags(layoutGroup))
         assertTrue(overviewBox(body).isChecked)
         assertEquals(150, textScaleBar(body).progress)
+    }
+
+    /**
+     * The AI preset reaches a live WebView through the session policy, keeps the user's text
+     * scale and leaves the user's own settings untouched.
+     */
+    @Test
+    fun theAiSessionPresetShapesThePageWithoutChangingTheUserSettings() {
+        val preferences = context.getSharedPreferences(TEST_PREFERENCES, Context.MODE_PRIVATE)
+        val view = arrayOfNulls<WebView>(1)
+        try {
+            onMain {
+                preferences.edit().clear().commit()
+                val baseline = BrowserRenderingSettings(
+                    BrowserRenderingSettings.UserAgentMode.DEFAULT,
+                    BrowserRenderingSettings.LayoutWidthMode.DEVICE,
+                    false, 135, 2,
+                )
+                assertTrue(BrowserRenderingPreferences.write(preferences, baseline))
+                val policy = BrowserSessionRenderingPolicy {
+                    BrowserRenderingPreferences.read(preferences)
+                }
+                val factory = BrowserPageFactory(
+                    context = context,
+                    renderingSettings = { policy.effective() },
+                    themePolicy = { BrowserWebThemePolicy(false, 0xFFFFFFFF.toInt()) },
+                )
+                policy.enterAiDesktopPreset()
+                val created = factory.create()
+                view[0] = created
+                val desktopUserAgent = BrowserDesktopUserAgent.from(WebSettings.getDefaultUserAgent(context))
+                assertEquals(desktopUserAgent, created.settings.userAgentString)
+                assertTrue(created.settings.useWideViewPort)
+                assertTrue(created.settings.loadWithOverviewMode)
+                assertEquals(135, created.settings.textZoom)
+
+                // An AI write changes the session only; the user's own settings stay as they were.
+                val written = policy.effective().copy(textScalePercent = 160, revision = 3)
+                assertTrue(policy.writeAi(written))
+                factory.applyRendering(created, policy.effective())
+                assertEquals(160, created.settings.textZoom)
+                assertEquals(baseline, BrowserRenderingPreferences.read(preferences))
+            }
+        } finally {
+            preferences.edit().clear().commit()
+            view[0]?.let { created -> onMain { created.destroy() } }
+        }
     }
 
     private fun revision(preferences: android.content.SharedPreferences): Long {
@@ -169,7 +217,9 @@ class BrowserRenderingSettingsIntegratedAndroidTest {
 
     private fun radioGroups(holder: ViewGroup): List<RadioGroup> = children(holder).filterIsInstance<RadioGroup>()
 
-    private fun overviewBox(holder: ViewGroup): CheckBox = children(holder).filterIsInstance<CheckBox>().single()
+    private fun overviewBox(holder: ViewGroup): CheckBox =
+        children(holder).filterIsInstance<CheckBox>()
+            .first { it.tag == BrowserRenderingSettingsPanel.TAG_OVERVIEW }
 
     private fun textScaleBar(holder: ViewGroup): SeekBar = children(holder).filterIsInstance<SeekBar>().single()
 

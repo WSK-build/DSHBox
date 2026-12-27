@@ -11,7 +11,13 @@ import android.widget.TextView
 
 /** Native rendering controls report an intended change; the caller owns control transfer and persistence. */
 internal object BrowserRenderingSettingsPanel {
+    /** Tags that identify the panel's checkboxes without relying on their position. */
+    const val TAG_OVERVIEW = "rendering_overview"
+    const val TAG_AI_DESKTOP_DEFAULT = "rendering_ai_desktop_default"
+
     fun addTo(body: LinearLayout, context: Context, ink: Int, settings: BrowserRenderingSettings,
+        aiDesktopDefaultEnabled: Boolean = true,
+        onAiDesktopDefaultChange: (Boolean) -> Unit = {},
         change: (String, Any) -> Unit) {
         fun label(resource: Int) = TextView(context).apply { setText(resource); setTextColor(ink); textSize = 14f }
         fun choices(title: Int, key: String, current: String, options: List<Pair<String, Int>>) {
@@ -42,11 +48,18 @@ internal object BrowserRenderingSettingsPanel {
                 "wide" to R.string.browser_rendering_wide))
         body.addView(CheckBox(context).apply {
             setText(R.string.browser_rendering_overview); setTextColor(ink); isChecked = settings.overviewMode
+            tag = TAG_OVERVIEW
             setOnClickListener {
                 if (isChecked != settings.overviewMode) {
                     change(BrowserRenderingSettings.KEY_OVERVIEW_MODE, isChecked)
                 }
             }
+        })
+        body.addView(CheckBox(context).apply {
+            setText(R.string.browser_rendering_ai_desktop_default); setTextColor(ink)
+            isChecked = aiDesktopDefaultEnabled
+            tag = TAG_AI_DESKTOP_DEFAULT
+            setOnClickListener { onAiDesktopDefaultChange(isChecked) }
         })
         val textLabel = label(R.string.browser_rendering_text_scale)
         textLabel.text = context.getString(R.string.browser_rendering_text_scale, settings.textScalePercent)

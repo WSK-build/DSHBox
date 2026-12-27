@@ -1042,23 +1042,23 @@ html[lang="en"] .lang-zh { display: none !important; }
 
 /* ---------- What's new（最新版本变化） ----------
    两个挂载点共用同一套样式：
-     · .whats-new--hero  首页 hero 下方的精简卡
-     · .whats-new--wide  下载区的完整卡（至多 5 条 + 完整说明链接）
-   内容由 main.js 从 GitHub Release 的说明正文自动填充；HTML 里的静态内容是
-   API 不可用时的兜底（也与禁用 JS 的场景兼容）。 */
+     · .whats-new--hero  首页 hero 下方的卡片
+     · .whats-new--wide  下载区的卡片
+   头部与底部链接固定，正文区域独立滚动；内容由 main.js 从 GitHub Release
+   更新说明按当前界面语言解析填充，无数据时显示 "-". */
 
 .whats-new {
   position: relative;
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: #fff;
   padding: 16px 18px;
 }
 
-/* 无内容可展示时整体隐藏，避免出现空白框 */
-.whats-new[data-state="empty"] { display: none; }
-
 .whats-new-head {
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -1095,21 +1095,119 @@ html[lang="en"] .lang-zh { display: none !important; }
   color: var(--ink-3);
 }
 
+/* 正文滚动区：头部/底部链接保持固定，内容多时在此区域内滚动 */
 .whats-new-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 240px;
   margin: 0;
-  padding: 0 0 0 1.05em;
+  padding: 0 8px 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
   color: var(--ink-muted);
   font-size: 0.92rem;
   line-height: 1.65;
+  outline: none;
 }
 
-.whats-new-list li + li { margin-top: 4px; }
+.whats-new-list:focus-visible {
+  outline: 2px solid var(--green-strong);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.whats-new-list::-webkit-scrollbar { width: 6px; }
+.whats-new-list::-webkit-scrollbar-track { background: transparent; }
+.whats-new-list::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.whats-new-heading,
+.whats-new-subheading {
+  color: var(--ink);
+  font-weight: 650;
+  line-height: 1.45;
+  margin: 12px 0 4px;
+}
+
+.whats-new-heading:first-child,
+.whats-new-subheading:first-child { margin-top: 0; }
+.whats-new-heading { font-size: 0.94rem; }
+.whats-new-heading[data-level="1"],
+.whats-new-heading[data-level="2"] { font-size: 1rem; }
+.whats-new-subheading { font-size: 0.9rem; }
+
+.whats-new-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45em;
+  margin-top: 4px;
+}
+
+.whats-new-marker {
+  flex: 0 0 auto;
+  color: var(--green-strong);
+  font-weight: 600;
+}
+
+.whats-new-text { flex: 1 1 auto; min-width: 0; }
+
+.whats-new-paragraph { margin: 6px 0; }
+
+.whats-new-table-wrap {
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-x: auto;
+}
+
+.whats-new-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ink-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.whats-new-table th,
+.whats-new-table td {
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  word-break: break-word;
+}
+
+.whats-new-table th {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--green-soft);
+}
+
+.whats-new-code {
+  margin: 8px 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--green-soft);
+  color: var(--green-deep);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+}
+
+.whats-new-empty { color: var(--ink-3); }
+
 .whats-new-list strong { color: var(--ink); font-weight: 650; }
+.whats-new-list em { font-style: italic; }
 .whats-new-list a {
   color: var(--green-strong);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
 .whats-new-list code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.88em;
@@ -1120,6 +1218,7 @@ html[lang="en"] .lang-zh { display: none !important; }
 }
 
 .whats-new-more {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1133,7 +1232,10 @@ html[lang="en"] .lang-zh { display: none !important; }
 
 /* hero 内更紧凑，避免喧宾夺主 */
 .whats-new--hero { margin-top: 20px; max-width: 620px; padding: 14px 16px; }
-.whats-new--hero .whats-new-list { font-size: 0.88rem; }
+.whats-new--hero .whats-new-list {
+  max-height: 220px;
+  font-size: 0.88rem;
+}
 
 /* 下载区：宽卡风格，跟随 .download-card 的居中语境 */
 .whats-new--wide {
@@ -1141,10 +1243,13 @@ html[lang="en"] .lang-zh { display: none !important; }
   text-align: left;
   background: var(--glass);
 }
+.whats-new--wide .whats-new-list { max-height: 340px; }
 
 @media (max-width: 768px) {
   .whats-new { padding: 14px; }
-  .whats-new-list { font-size: 0.9rem; }
+  .whats-new-list { max-height: 220px; font-size: 0.9rem; }
+  .whats-new--hero .whats-new-list { max-height: 200px; }
+  .whats-new--wide .whats-new-list { max-height: 280px; }
   .whats-new--hero { max-width: none; }
 }
 

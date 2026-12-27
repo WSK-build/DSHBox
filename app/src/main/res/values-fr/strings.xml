@@ -416,9 +416,9 @@
     <string name="home_metrics_memory">Mémoire</string>
     <string name="home_metrics_storage">Stockage</string>
     <string name="home_update_highlights_title">Points clés de la mise à jour (v%1$s)</string>
-    <string name="home_update_highlights_added">Ajout :\n1. Export et import de tout l\'espace de travail (root/projects) en un geste : export vers la zone partagée projects-backup, import par écrasement ou fusion.</string>
-    <string name="home_update_highlights_fixed">Correction :\n1. Correction de l\'expansion continue du registre des identifiants après la mise à jour de DSH vers 0.3.0-rc.x, qui provoquait des plantages et des redémarrages répétés.</string>
-    <string name="home_update_highlights_improved">Optimisation :\n1. Un échec de changement de couche n\'est plus signalé comme un échec de l\'index des paquets, et le journal d\'installation de l\'environnement est consultable et exportable depuis Diagnostic.</string>
+    <string name="home_update_highlights_added">Ajout :\n1. Les nouvelles sessions IA utilisent par défaut la vue bureau (UA bureau + mise en page large + ajustement à la page), désactivable dans « Affichage de la page » ; les réglages utilisateur s\'appliquent après prise de contrôle ou recyclage de session pour inactivité.</string>
+    <string name="home_update_highlights_fixed">Correction :\n1. Correction des clics sur les liens et des fenêtres pop-up/nouvelles fenêtres sans réponse ; limite d\'onglets portée à 32 et WebView des onglets en arrière-plan recyclées et restaurées à la demande.\n2. Correction du navigateur bloqué en BUSY après saturation des reçus/registres de requêtes de tâches.\n3. Correction du commutateur « Automatisation du navigateur DSH » de Cordis impossible à basculer.\n4. Correction de « Ajuster à la page » inopérant sur certains sites ou après activation/désactivation et actualisation.\n5. Correction de la lecture automatique des vidéos web en sourdine et des touches de volume ne réglant pas le volume multimédia dans le navigateur.</string>
+    <string name="home_update_highlights_improved">Optimisation :\n1. « Activer le débogage avancé » est activé par défaut.</string>
     <string name="home_update_highlights_feedback">Envoyer un commentaire</string>
     <string name="home_update_highlights_close">Fermer</string>
     <string name="settings_update_highlights">Carte des points clés de mise à jour</string>

@@ -151,200 +151,339 @@
     renderDynamic();
   }
 
+  function resetReleasePlaceholders() {
+    NOTES_FILES.forEach(function (section) {
+      var badge = section.querySelector("[data-release-tag]");
+      if (badge) badge.textContent = "-";
+      var dateEl = section.querySelector("[data-release-date]");
+      if (dateEl) {
+        dateEl.textContent = "-";
+        dateEl.hidden = false;
+      }
+      renderReleasePlaceholder(section);
+      var link = section.querySelector("[data-release-link]");
+      if (link) link.href = RELEASE_FALLBACK;
+    });
+    Array.prototype.forEach.call(
+      document.querySelectorAll('[data-fact="dshVersion"]'),
+      function (el) { el.textContent = "-"; }
+    );
+  }
+
   function applyFallback() {
     currentApkUrls = { system: RELEASE_FALLBACK, gecko: RELEASE_FALLBACK };
     releaseState = "fallback";
-    /* 保留 HTML 里的静态兜底文案，不覆盖 */
+    resetReleasePlaceholders();
     renderDynamic();
   }
 
   /* ---------------------------------------------------------
      2b. 「最新版本变化」板块（从 Release 说明自动生成）
      ---------------------------------------------------------
-     数据源 = 同一个 GitHub Releases API 的 `body` 字段（Markdown）。
-     因此**无需手工维护**：发布新 Release 时把要点写进 Release 说明，
-     网站会自动更新（30 分钟缓存，见 CACHE_DURATION）。
+     数据源为同一个 GitHub Releases API 的 body 字段（Markdown）。两处板块共用
+     同一份解析结果，按当前界面语言显示完整更新说明，正文区域独立滚动；接口不可用
+     或正文无法解析时显示 "-".
 
-     解析策略 —— 按实测到的真实写法分两趟：
-
-       第一趟：**加粗标题 + 冒号说明** 的段落行
-               （如 `**多语言适配**：界面暂且支持六种语言…`）
-               ← 这是本项目 Release 说明的实际主结构，优先采用
-       第二趟：Markdown 要点行（`- ` / `* ` / `+ `）
-               ← 仅在上一趟没找到任何条目时启用（兼容另一种写法）
-
-     排除项：标题行（`#`）、表格行（`|`）、纯链接、图片、
-             git 自动生成的 "Full Changelog" 行。
-     解析不出任何条目时**隐藏板块**（不显示空框），保留 HTML 静态兜底。 */
+     解析保留更新说明中的标题、列表项、段落与常见行内格式；Release 的版本标题、
+     安装包说明、下载/运行环境表格及页脚说明会被跳过。双语发布说明按内容是否
+     含中文分流到中文或英文版本，单语说明过滤后为空时退回全部内容。 */
 
   var NOTES_FILES = Array.prototype.slice.call(
-    /* 注意用 aside[id^='whats-new'] 而非裸的 [id^='whats-new']：
-       板块内的标题元素 id 是 whats-new-*-title，也会被前缀选择器命中，
-       导致标题被当成板块误加 data-state="empty"（实测踩到）。 */
     document.querySelectorAll("aside[id^='whats-new']")
   );
-  var lastRelease = null;   /* 最近一次成功获取的 release（供语言切换时重渲染日期） */
-  var MAX_NOTES = 5;       /* 解析上限：下载区展示满这个数 */
-  var MAX_LEN = 160;       /* 单条正文解析上限（超出截断加省略号） */
-
-  /* 各板块的展示深度。
-     hero 是首屏里的精简卡，条目多了会把首页撑到两屏以上（手机 390×844 实测：
-     5 条满长时 hero 高 1958px ≈ 2.3 屏），所以只留 2 条、单条也收紧到 80 字；
-     下载区是「先看变化再下载」的完整语境，给满 5 条。
-     两处共用同一份解析结果，只是截取深度不同。 */
-  function sectionLimits(section) {
-    return section.classList.contains("whats-new--hero")
-      ? { notes: 2, len: 80 }
-      : { notes: MAX_NOTES, len: MAX_LEN };
-  }
-
-  /** 按板块长度上限重整单条（解析期已截过一次，这里可能截得更短）。 */
-  function reshapeNote(note, limit) {
-    if (!note.body || note.body.length <= limit) return note;
-    /* 去掉解析期已加的省略号，否则二次截断会留下「……」 */
-    var base = note.body.replace(/\u2026$/, "");
-    return { title: note.title, body: truncate(base, limit) };
-  }
-
-  /** 去掉行内 Markdown 记号，保留可读文本。 */
-  function stripMarkdown(text) {
-    return String(text)
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")        /* 图片 */
-      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")     /* 链接 → 文字 */
-      .replace(/`([^`]+)`/g, "$1")                 /* 行内代码 */
-      .replace(/\*\*([^*]+)\*\*/g, "$1")           /* 加粗 */
-      .replace(/(^|\s)\*([^*]+)\*/g, "$1$2")       /* 斜体 */
-      .replace(/~~([^~]+)~~/g, "$1")               /* 删除线 */
-      .replace(/^\s*#+\s*/, "")                    /* 行首标题记号 */
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  function truncate(text, limit) {
-    if (text.length <= limit) return text;
-    return text.slice(0, limit - 1).replace(/[\s,;:，；：、-]+$/, "") + "\u2026";
-  }
-
-  /** 该行内容是否值得作为一条要点（排除元信息/自动 changelog/纯链接）。 */
-  function isUsefulNote(text) {
-    if (!text || text.length < 4) return false;
-    if (/^(full changelog|changelog|compare)\b/i.test(text)) return false;
-    if (/^https?:\/\//i.test(text)) return false;
-    return true;
-  }
-
-  /** 该行是否应整体跳过（标题/表格/分隔线/引用等结构行）。 */
-  function isStructuralLine(line) {
-    var s = line.trim();
-    if (!s) return true;
-    if (s.charAt(0) === "|") return true;                    /* 表格 */
-    if (/^#{1,6}\s/.test(s)) return true;                    /* 标题 */
-    if (/^(-{3,}|\*{3,}|_{3,})$/.test(s)) return true;       /* 分隔线 */
-    if (/^>\s?/.test(s)) return true;                        /* 引用 */
-    if (/^```/.test(s)) return true;                         /* 代码围栏 */
-    return false;
-  }
-
-  /**
-   * 从 Release 说明里抽取要点（按正文出现顺序；**不截断**，截取深度由各板块自定）。
-   *
-   * 结构判定：优先用「- 要点」列表，只有整篇没有任何要点时才退回「**标题**：说明」。
-   * 不能反过来「有标题行就用标题行」——双语发布说明里常见一行
-   * `**Highlights**: …` 的概括句，它会命中标题形态，从而把下面真正的要点全部丢弃。
-   *
-   * @returns {Array<{title: string, body: string}>}
-   */
-  function parseReleaseNotes(body) {
-    if (!body) return [];
-    /* 兼容 CRLF 与偶发裸 CR（GitHub 返回的 body 实测为 CRLF） */
-    var lines = String(body).split(/\r\n|\r|\n/);
-    var bold = [];
-    var bullets = [];
-
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
-      if (isStructuralLine(line)) continue;
-
-      /* 第一趟素材：**标题**：说明 */
-      var mBold = line.match(/^\s*\*\*([^*]+)\*\*\s*[：:]\s*(.+)$/);
-      if (mBold) {
-        var bTitle = stripMarkdown(mBold[1]);
-        var bBody = stripMarkdown(mBold[2]);
-        if (bTitle && isUsefulNote(bBody)) {
-          bold.push({ title: bTitle, body: truncate(bBody, MAX_LEN) });
-          continue;
-        }
-      }
-
-      /* 第二趟素材：- 要点（含首段加粗标题的形态） */
-      var mBullet = line.match(/^\s*[-*+]\s+(.+)$/);
-      if (mBullet) {
-        var content = mBullet[1];
-        var inner = content.match(/\*\*([^*]+)\*\*/);
-        var title = inner ? stripMarkdown(inner[1]) : "";
-        var plain = stripMarkdown(content);
-        if (!isUsefulNote(plain)) continue;
-        var rest = plain;
-        if (title && plain.indexOf(title) === 0) {
-          rest = plain.slice(title.length).replace(/^[\s:：—\-·]+/, "");
-        }
-        bullets.push({
-          title: title,
-          body: truncate(rest || plain, MAX_LEN)
-        });
-      }
-    }
-
-    return bullets.length ? bullets : bold;
-  }
+  var lastRelease = null;
 
   /** 文本是否含中日韩统一表意文字（用于区分双语发布说明里的两种语种段落）。 */
   function isChineseText(text) {
     return /[\u4e00-\u9fff]/.test(String(text || ""));
   }
 
-  /**
-   * 按当前界面语言筛选要点。
-   *
-   * 发布说明是双语的（中文段 + 英文段各一份要点），不过滤会导致中文界面看到
-   * 英文条目、英文界面看到中文条目。单语说明过滤后为空时退回全部，避免板块空白。
-   */
-  function pickNotesForLang(notes, lang) {
-    if (!notes.length) return notes;
-    var zh = lang === "zh";
-    var wanted = notes.filter(function (note) {
-      return isChineseText((note.title || "") + " " + (note.body || "")) === zh;
-    });
-    return wanted.length ? wanted : notes;
+  /** 把常见行内 Markdown 渲染成 DOM 节点；所有文本通过 textContent 写入。 */
+  function appendInline(parent, text) {
+    var src = String(text || "");
+    var pattern = /!\[([^\]]*)\]\([^)]*\)|\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*([^*\n]+)\*/g;
+    var lastIndex = 0;
+    var match;
+    while ((match = pattern.exec(src)) !== null) {
+      if (match.index > lastIndex) {
+        parent.appendChild(document.createTextNode(src.slice(lastIndex, match.index)));
+      }
+      if (match[1] !== undefined) {
+        parent.appendChild(document.createTextNode(match[1]));
+      } else if (match[2] !== undefined) {
+        var strong = document.createElement("strong");
+        strong.textContent = match[2];
+        parent.appendChild(strong);
+      } else if (match[3] !== undefined) {
+        var code = document.createElement("code");
+        code.textContent = match[3];
+        parent.appendChild(code);
+      } else if (match[4] !== undefined) {
+        var link = document.createElement("a");
+        link.href = match[5];
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = match[4];
+        parent.appendChild(link);
+      } else if (match[6] !== undefined) {
+        var em = document.createElement("em");
+        em.textContent = match[6];
+        parent.appendChild(em);
+      }
+      lastIndex = pattern.lastIndex;
+    }
+    if (lastIndex < src.length) {
+      parent.appendChild(document.createTextNode(src.slice(lastIndex)));
+    }
   }
 
-  /** 渲染一条要点（标题 + 正文；无标题时只渲染正文）。 */
-  function buildNoteItem(note) {
-    var li = document.createElement("li");
-    if (note.title) {
-      var strong = document.createElement("strong");
-      strong.textContent = note.title;
-      li.appendChild(strong);
-      if (note.body) li.appendChild(document.createTextNode(" — " + note.body));
-    } else {
-      li.textContent = note.body;
+  /**
+   * 把 Release 说明解析成按顺序排列的内容块。
+   * 只保留版本标题之后的更新说明，跳过安装包表格、下载/运行环境说明与页脚内容。
+   */
+  function parseReleaseBlocks(body) {
+    if (!body) return [];
+    var source = String(body).replace(/<!--[\s\S]*?-->/g, "").replace(/\r\n?/g, "\n");
+    var lines = source.split("\n");
+    var blocks = [];
+
+    function pushParagraph() {
+      if (!paragraph.length) return;
+      var text = paragraph.join(" ").trim();
+      paragraph = [];
+      if (text) {
+        blocks.push({ type: "paragraph", text: text, lang: isChineseText(text) ? "zh" : "en" });
+      }
     }
-    return li;
+
+    var paragraph = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var trimmed = line.trim();
+      if (!trimmed) {
+        pushParagraph();
+        continue;
+      }
+      if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+        pushParagraph();
+        continue;
+      }
+      if (/^```/.test(trimmed)) {
+        pushParagraph();
+        var codeLines = [];
+        i++;
+        while (i < lines.length && !/^```/.test(lines[i].trim())) {
+          codeLines.push(lines[i]);
+          i++;
+        }
+        var codeText = codeLines.join("\n");
+        blocks.push({ type: "code", text: codeText, lang: isChineseText(codeText) ? "zh" : "en" });
+        continue;
+      }
+      var heading = trimmed.match(/^(#{1,6})\s+(.+)$/);
+      if (heading) {
+        pushParagraph();
+        var headingText = heading[2].trim();
+        blocks.push({
+          type: "heading",
+          level: Math.min(3, heading[1].length),
+          text: headingText,
+          lang: isChineseText(headingText) ? "zh" : "en"
+        });
+        continue;
+      }
+      if (trimmed.charAt(0) === "|") {
+        pushParagraph();
+        var tableLines = [];
+        while (i < lines.length && lines[i].trim().charAt(0) === "|") {
+          tableLines.push(lines[i].trim());
+          i++;
+        }
+        i--;
+        var rows = [];
+        var tableHasChinese = false;
+        tableLines.forEach(function (row) {
+          if (/^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(row)) return;
+          var cells = row.split("|");
+          if (cells.length && cells[0].trim() === "") cells.shift();
+          if (cells.length && cells[cells.length - 1].trim() === "") cells.pop();
+          cells = cells.map(function (cell) { return cell.trim(); });
+          if (isChineseText(row)) tableHasChinese = true;
+          rows.push(cells);
+        });
+        if (rows.length) {
+          blocks.push({ type: "table", rows: rows, lang: tableHasChinese ? "zh" : "en" });
+        }
+        continue;
+      }
+      var listMatch = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.+)$/);
+      if (listMatch) {
+        pushParagraph();
+        var depth = Math.min(3, Math.floor(listMatch[1].replace(/\t/g, "  ").length / 2));
+        var marker = /^[-*+]$/.test(listMatch[2]) ? "\u2022" : listMatch[2];
+        var itemText = listMatch[3].trim();
+        blocks.push({
+          type: "item",
+          depth: depth,
+          marker: marker,
+          text: itemText,
+          lang: isChineseText(itemText) ? "zh" : "en"
+        });
+        continue;
+      }
+      if (/^>\s?/.test(trimmed)) {
+        pushParagraph();
+        var quoteText = trimmed.replace(/^>\s?/, "").trim();
+        if (quoteText) {
+          blocks.push({ type: "paragraph", text: quoteText, lang: isChineseText(quoteText) ? "zh" : "en" });
+        }
+        continue;
+      }
+      if (/^\*\*[^*]+\*\*$/.test(trimmed)) {
+        pushParagraph();
+        var subheadingText = trimmed.replace(/^\*\*|\*\*$/g, "").trim();
+        blocks.push({
+          type: "subheading",
+          text: subheadingText,
+          lang: isChineseText(subheadingText) ? "zh" : "en"
+        });
+        continue;
+      }
+      paragraph.push(trimmed);
+    }
+    pushParagraph();
+    var versionHeading = /(?:versionCode\s*\d+|\bv\d+\.\d+(?:\.\d+)?\b)/i;
+    var boundaryHeading = /四个包|包说明|下载|安装|运行环境|资源包|packages?|download|install|runtime|assets|thanks/i;
+    var hasVersionHeading = blocks.some(function (block) {
+      return block.type === "heading" && block.level <= 2 && versionHeading.test(block.text);
+    });
+    if (hasVersionHeading) {
+      var inNotes = false;
+      var notesBlocks = [];
+      blocks.forEach(function (block) {
+        if (block.type === "heading" && block.level <= 2) {
+          if (versionHeading.test(block.text)) {
+            inNotes = true;
+            return;
+          }
+          if (boundaryHeading.test(block.text)) {
+            inNotes = false;
+            return;
+          }
+          if (!inNotes) return;
+          notesBlocks.push(block);
+          return;
+        }
+        if (!inNotes || block.type === "table") return;
+        notesBlocks.push(block);
+      });
+      blocks = notesBlocks;
+    } else {
+      blocks = blocks.filter(function (block) { return block.type !== "table"; });
+    }
+    return blocks;
+  }
+
+  /** 选择当前界面语言的内容块；单语说明过滤后为空时回退全部内容。 */
+  function selectBlocksForLang(blocks, lang) {
+    if (!blocks.length) return [];
+    var wanted = blocks.filter(function (block) { return block.lang === lang; });
+    return wanted.length ? wanted : blocks;
+  }
+
+  /** 渲染当前语言的 Release 更新说明内容块。 */
+  function renderReleaseBlocks(list, blocks) {
+    list.textContent = "";
+    blocks.forEach(function (block) {
+      var element;
+      if (block.type === "heading") {
+        element = document.createElement("div");
+        element.className = "whats-new-heading";
+        element.setAttribute("data-level", String(block.level || 2));
+        appendInline(element, block.text);
+      } else if (block.type === "subheading") {
+        element = document.createElement("div");
+        element.className = "whats-new-subheading";
+        element.textContent = block.text;
+      } else if (block.type === "item") {
+        element = document.createElement("div");
+        element.className = "whats-new-item";
+        if (block.depth > 0) element.style.marginLeft = (block.depth * 1.1) + "em";
+        var marker = document.createElement("span");
+        marker.className = "whats-new-marker";
+        marker.textContent = block.marker;
+        var text = document.createElement("span");
+        text.className = "whats-new-text";
+        appendInline(text, block.text);
+        element.appendChild(marker);
+        element.appendChild(text);
+      } else if (block.type === "table") {
+        element = document.createElement("div");
+        element.className = "whats-new-table-wrap";
+        var table = document.createElement("table");
+        table.className = "whats-new-table";
+        if (block.rows.length) {
+          var thead = document.createElement("thead");
+          var headRow = document.createElement("tr");
+          block.rows[0].forEach(function (cell) {
+            var th = document.createElement("th");
+            appendInline(th, cell);
+            headRow.appendChild(th);
+          });
+          thead.appendChild(headRow);
+          table.appendChild(thead);
+          if (block.rows.length > 1) {
+            var tbody = document.createElement("tbody");
+            block.rows.slice(1).forEach(function (row) {
+              var tr = document.createElement("tr");
+              row.forEach(function (cell) {
+                var td = document.createElement("td");
+                appendInline(td, cell);
+                tr.appendChild(td);
+              });
+              tbody.appendChild(tr);
+            });
+            table.appendChild(tbody);
+          }
+        }
+        element.appendChild(table);
+      } else if (block.type === "code") {
+        element = document.createElement("pre");
+        element.className = "whats-new-code";
+        var code = document.createElement("code");
+        code.textContent = block.text;
+        element.appendChild(code);
+      } else {
+        element = document.createElement("p");
+        element.className = "whats-new-paragraph";
+        appendInline(element, block.text);
+      }
+      list.appendChild(element);
+    });
+    list.scrollTop = 0;
+  }
+
+  function renderReleasePlaceholder(section) {
+    var list = section.querySelector("[data-release-list]");
+    if (!list) return;
+    list.textContent = "";
+    var placeholder = document.createElement("div");
+    placeholder.className = "whats-new-empty";
+    placeholder.textContent = "-";
+    list.appendChild(placeholder);
+    list.scrollTop = 0;
   }
 
   function applyReleaseNotes(release) {
-    /* 双语说明按当前界面语言筛选一次，两处板块共用同一份结果。 */
-    var notes = pickNotesForLang(
-      parseReleaseNotes(release && release.body),
-      document.documentElement.lang === "zh" ? "zh" : "en"
-    );
+    var lang = document.documentElement.lang === "zh" ? "zh" : "en";
+    var blocks = selectBlocksForLang(parseReleaseBlocks(release && release.body), lang);
     var tag = (release && release.tag_name) || "";
     var dateText = "";
     if (release && release.published_at) {
       var d = new Date(release.published_at);
       if (!isNaN(d.getTime())) {
-        var lang = document.documentElement.lang === "zh" ? "zh-CN" : "en-US";
-        dateText = d.toLocaleDateString(lang, { year: "numeric", month: "long", day: "numeric" });
+        var locale = lang === "zh" ? "zh-CN" : "en-US";
+        dateText = d.toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
       }
     }
 
@@ -354,9 +493,9 @@
       var dateEl = section.querySelector("[data-release-date]");
       var link = section.querySelector("[data-release-link]");
 
-      if (badge && tag) badge.textContent = tag;
-      if (dateEl && dateText) {
-        dateEl.textContent = dateText;
+      if (badge) badge.textContent = tag || "-";
+      if (dateEl) {
+        dateEl.textContent = dateText || "-";
         dateEl.hidden = false;
       }
       if (link) {
@@ -365,16 +504,12 @@
           : RELEASE_FALLBACK;
       }
 
-      /* 无可用要点时继续显示页面内的双语静态说明。 */
-      if (!notes.length || !list) {
+      if (!blocks.length || !list) {
+        renderReleasePlaceholder(section);
         section.removeAttribute("data-state");
         return;
       }
-      var limits = sectionLimits(section);
-      list.textContent = "";
-      notes.slice(0, limits.notes).forEach(function (note) {
-        list.appendChild(buildNoteItem(reshapeNote(note, limits.len)));
-      });
+      renderReleaseBlocks(list, blocks);
       section.removeAttribute("data-state");
     });
   }

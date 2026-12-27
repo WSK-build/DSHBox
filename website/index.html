@@ -28,11 +28,11 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./assets/images/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./assets/images/icon-180.png">
   <link rel="manifest" href="./site.webmanifest">
-  <!-- 发版时把下面两处 ?v= 同步改成新的版本号：
+  <!-- 发版时把下面各处 ?v= 同步改成新的版本号：
        GitHub Pages 给静态资源设了 Cache-Control: max-age=600（10 分钟强缓存），
        查询串变化才会产生新 URL、强制浏览器重新取。否则用户可能拿到
        「新 HTML + 旧 JS/CSS」的组合。 -->
-  <link rel="stylesheet" href="./assets/css/style.css?v=1.6.2">
+  <link rel="stylesheet" href="./assets/css/style.css?v=1.6.3">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -54,7 +54,7 @@
         "applicationCategory": "MobileApplication",
         "applicationSubCategory": "Local and remote AI / LLM assistant",
         "operatingSystem": "Android (ARM64, Android 10+)",
-        "softwareVersion": "1.6.2",
+        "softwareVersion": "1.6.3",
         "inLanguage": ["en", "zh-CN"],
         "description": "Run DeepSeek Harness locally on Android and connect to DSH remotely over LAN or the web, with an AI browser assistant, phone tools, shared folders and a terminal. Guided Debian and Node.js setup, no root or Termux required. 中文：在安卓手机与平板上本地运行 DSH，也可通过扫码或配对链接远程连接 DSH；集成 AI 浏览器助手、手机助手、系统文件共享区与终端，无需 Root 或单独安装 Termux。",
         "featureList": [
@@ -185,22 +185,19 @@
           </ul>
 
           <!-- ===== 最新版本变化（首页）=====
-               内容由 main.js 从 GitHub Release 说明自动填充；下方静态内容为兜底。
-               完整说明见下载区的同款板块。 -->
+               内容由 main.js 从 GitHub Release 更新说明按当前界面语言解析填充；中间区域可滚动，无数据时显示 -。 -->
           <aside class="whats-new whats-new--hero reveal" id="whats-new-hero"
                  aria-labelledby="whats-new-hero-title">
             <div class="whats-new-head">
               <h2 class="whats-new-title" id="whats-new-hero-title">
                 <span class="lang-en">What's new</span><span class="lang-zh">最新版本变化</span>
               </h2>
-              <span class="whats-new-badge" data-release-tag>v1.6.2</span>
+              <span class="whats-new-badge" data-release-tag>-</span>
             </div>
-            <ul class="whats-new-list" data-release-list>
-              <li>
-                <span class="lang-en"><strong>DSH 0.3.0 upgrade crash fix</strong> — starting with DSH 0.3.0, every token exchange is persisted as a device credential and rewrites the credentials ledger; the health probe now exchanges the launch token for a browser cookie once and reuses it, ending the continuous writes that caused crashes and restart loops after upgrading DSH.</span>
-                <span class="lang-zh"><strong>修复 DSH 升级 0.3.0-rc.x 后崩溃</strong> — DSH 0.3.0 起会把每次 token 兑换持久化为一条设备凭证并重写整份 .credentials.yaml；健康探活改为先用 launchToken 兑换一次浏览器 Cookie，之后复用该 Cookie 探测，不再持续写入凭证账本，修复 DSH 升级后的崩溃与反复重启问题。</span>
-              </li>
-            </ul>
+            <div class="whats-new-list" data-release-list tabindex="0"
+                 aria-labelledby="whats-new-hero-title">
+              <div class="whats-new-empty">-</div>
+            </div>
             <a class="whats-new-more" data-release-link
                href="https://github.com/WSK-build/DSHBox/releases/latest" target="_blank" rel="noopener">
               <span class="lang-en">Full release notes</span><span class="lang-zh">完整版本说明</span>
@@ -233,18 +230,18 @@
     <section class="stats" aria-label="Current release facts">
       <div class="container">
         <dl class="stats-strip reveal">
-          <div class="stat" style="--i:0"><dt><span class="lang-en">Version</span><span class="lang-zh">版本</span></dt><dd data-fact="version">v1.6.2</dd></div>
+          <div class="stat" style="--i:0"><dt><span class="lang-en">Version</span><span class="lang-zh">版本</span></dt><dd data-fact="version">v1.6.3</dd></div>
           <div class="stat" style="--i:1">
             <dt><span class="lang-en">APK size</span><span class="lang-zh">APK 大小</span></dt>
             <dd class="stat-apk-sizes">
               <span><span class="stat-label lang-en">System</span><span class="stat-label lang-zh">系统</span><b data-fact="apkSizeSystem">38.7 MB</b></span>
-              <span><span class="stat-label">Gecko</span><b data-fact="apkSizeGecko">127.7 MB</b></span>
+              <span><span class="stat-label">Gecko</span><b data-fact="apkSizeGecko">127.8 MB</b></span>
             </dd>
           </div>
           <div class="stat" style="--i:2"><dt><span class="lang-en">Runtime setup</span><span class="lang-zh">环境准备</span></dt><dd><span class="lang-en">Guided setup</span><span class="lang-zh">分步安装</span></dd></div>
           <div class="stat" style="--i:3"><dt><span class="lang-en">Android</span><span class="lang-zh">系统要求</span></dt><dd>10+ (ARM64)</dd></div>
-          <div class="stat" style="--i:4"><dt><span class="lang-en">JVM tests</span><span class="lang-zh">JVM 测试项</span></dt><dd data-fact="testCount">4694</dd></div>
-          <div class="stat" style="--i:5"><dt><span class="lang-en">DSH version</span><span class="lang-zh">DSH 版本</span></dt><dd data-fact="dshVersion">Latest RC</dd></div>
+          <div class="stat" style="--i:4"><dt><span class="lang-en">JVM tests</span><span class="lang-zh">JVM 测试项</span></dt><dd data-fact="testCount">4840</dd></div>
+          <div class="stat" style="--i:5"><dt><span class="lang-en">DSH version</span><span class="lang-zh">DSH 版本</span></dt><dd data-fact="dshVersion">-</dd></div>
         </dl>
       </div>
     </section>
@@ -504,7 +501,7 @@
           <div class="req-card reveal" style="--i:1">
             <h3><span class="lang-en">Storage &amp; Network</span><span class="lang-zh">存储与网络</span></h3>
             <ul>
-              <li><span class="lang-en"><span data-fact="apkSizeSystem">38.7 MB</span> for the System WebView version, <span data-fact="apkSizeGecko">127.7 MB</span> for the Embedded Gecko version</span><span class="lang-zh">系统 WebView 版约 <span data-fact="apkSizeSystem">38.7 MB</span>，内置 Gecko 版约 <span data-fact="apkSizeGecko">127.7 MB</span></span></li>
+              <li><span class="lang-en"><span data-fact="apkSizeSystem">38.7 MB</span> for the System WebView version, <span data-fact="apkSizeGecko">127.8 MB</span> for the Embedded Gecko version</span><span class="lang-zh">系统 WebView 版约 <span data-fact="apkSizeSystem">38.7 MB</span>，内置 Gecko 版约 <span data-fact="apkSizeGecko">127.8 MB</span></span></li>
               <li><span class="lang-en">Allow extra storage for Debian, Node.js and your workspace</span><span class="lang-zh">为 Debian、Node.js 与工作区预留充足存储</span></li>
               <li><span class="lang-en">Online mirror setup or offline runtime import</span><span class="lang-zh">支持在线多镜像源安装或离线导入运行环境</span></li>
             </ul>
@@ -514,7 +511,7 @@
             <ul>
               <li><span class="lang-en">Debian user-space via PRoot</span><span class="lang-zh">PRoot 提供的 Debian 用户态</span></li>
               <li><span class="lang-en">Node.js runtime</span><span class="lang-zh">Node.js 运行时</span></li>
-              <li><span class="lang-en">DSH <span data-fact="dshVersion">Latest RC</span>, updated independently of the app</span><span class="lang-zh">DSH <span data-fact="dshVersion">最新 RC</span>，与 App 分离独立升级</span></li>
+              <li><span class="lang-en">DSH version: <span data-fact="dshVersion">-</span>, updated independently of the app</span><span class="lang-zh">DSH 版本：<span data-fact="dshVersion">-</span>，与 App 分离独立升级</span></li>
               <li><span class="lang-en">System WebView or embedded GeckoView, plus a local web server</span><span class="lang-zh">系统 WebView 或内置 GeckoView，配合本地 Web 服务</span></li>
             </ul>
           </div>
@@ -572,7 +569,7 @@
                 <span class="lang-zh">内置完整 GeckoView 渲染内核，不依赖系统 WebView。体积较大。</span>
               </p>
               <ul class="download-option-meta">
-                <li><span data-fact="apkSizeGecko">127.7 MB</span> · ARM64</li>
+                <li><span data-fact="apkSizeGecko">127.8 MB</span> · ARM64</li>
               </ul>
               <div class="download-actions">
                 <a id="download-apk-gecko" class="button button-primary button-large" href="https://github.com/WSK-build/DSHBox/releases/latest">
@@ -592,9 +589,8 @@
             <span class="lang-zh">正在获取最新版本…</span>
           </p>
 
-          <!-- ===== 最新版本变化（下载区 · 完整版）=====
-               与首页同款板块、同一数据源；这里展示更多要点（至多 5 条）。
-               适用于「App 检测到新版本 → 跳转官网」的用户：先看变化再下载。 -->
+          <!-- ===== 最新版本变化（下载区）=====
+               与首页同款板块、同一数据源；中间区域展示当前语言的更新说明并可滚动，无数据时显示 -。 -->
           <aside class="whats-new whats-new--wide" id="whats-new-download"
                  aria-labelledby="whats-new-download-title">
             <div class="whats-new-head">
@@ -602,15 +598,13 @@
                 <span class="lang-en">What's new in this version</span>
                 <span class="lang-zh">本次版本更新内容</span>
               </h2>
-              <span class="whats-new-badge" data-release-tag>v1.6.2</span>
-              <span class="whats-new-date" data-release-date>2026-12-22</span>
+              <span class="whats-new-badge" data-release-tag>-</span>
+              <span class="whats-new-date" data-release-date>-</span>
             </div>
-            <ul class="whats-new-list" data-release-list>
-              <li>
-                <span class="lang-en"><strong>DSH 0.3.0 upgrade crash fix</strong> — starting with DSH 0.3.0, every token exchange is persisted as a device credential and rewrites the credentials ledger; the health probe now exchanges the launch token for a browser cookie once and reuses it, ending the continuous writes that caused crashes and restart loops after upgrading DSH.</span>
-                <span class="lang-zh"><strong>修复 DSH 升级 0.3.0-rc.x 后崩溃</strong> — DSH 0.3.0 起会把每次 token 兑换持久化为一条设备凭证并重写整份 .credentials.yaml；健康探活改为先用 launchToken 兑换一次浏览器 Cookie，之后复用该 Cookie 探测，不再持续写入凭证账本，修复 DSH 升级后的崩溃与反复重启问题。</span>
-              </li>
-            </ul>
+            <div class="whats-new-list" data-release-list tabindex="0"
+                 aria-labelledby="whats-new-download-title">
+              <div class="whats-new-empty">-</div>
+            </div>
             <a class="whats-new-more" data-release-link
                href="https://github.com/WSK-build/DSHBox/releases/latest" target="_blank" rel="noopener">
               <span class="lang-en">Read the full release notes on GitHub</span>
@@ -721,8 +715,8 @@
               <span class="lang-zh">如何升级 DSH？</span>
             </summary>
             <p>
-              <span class="lang-en">DSH is a standalone layer and no longer ships inside the APK; the current version is <span data-fact="dshVersion">the latest RC</span>. Use Settings → DSH version and reset to switch versions from online mirrors (or import a layer package offline). Back up before trying Alpha versions: reverting to RC can cause conversation-data incompatibility.</span>
-              <span class="lang-zh">DSH 是独立层，不再随 APK 分发，当前版本为 <span data-fact="dshVersion">最新 RC</span>。可在设置 → DSH 版本与重置中选择镜像源切换版本（或离线导入层包）。体验 Alpha 前请备份，回退 RC 可能出现对话数据兼容问题。</span>
+              <span class="lang-en">DSH is a standalone layer and no longer ships inside the APK; the current version is <span data-fact="dshVersion">-</span>. Use Settings → DSH version and reset to switch versions from online mirrors (or import a layer package offline). Back up before trying Alpha versions: reverting to RC can cause conversation-data incompatibility.</span>
+              <span class="lang-zh">DSH 是独立层，不再随 APK 分发，当前版本为 <span data-fact="dshVersion">-</span>。可在设置 → DSH 版本与重置中选择镜像源切换版本（或离线导入层包）。体验 Alpha 前请备份，回退 RC 可能出现对话数据兼容问题。</span>
             </p>
           </details>
           <details class="faq-item reveal" style="--i:8">
@@ -826,6 +820,6 @@
     </div>
   </footer>
 
-  <script src="./assets/js/main.js?v=1.6.2" defer></script>
+  <script src="./assets/js/main.js?v=1.6.3" defer></script>
 </body>
 </html>

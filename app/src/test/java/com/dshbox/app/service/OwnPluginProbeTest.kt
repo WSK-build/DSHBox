@@ -160,9 +160,9 @@ class OwnPluginProbeTest {
 
     // ── 二、判定语义（JVM 复刻，与脚本一一对应）──────────────────────────
 
-    private fun digest(root: File): String {
+    private fun digest(root: File, files: List<String> = fingerprintFiles): String {
         val md = MessageDigest.getInstance("SHA-256")
-        fingerprintFiles.forEach { md.update(File(root, it).readBytes()) }
+        files.forEach { md.update(File(root, it).readBytes()) }
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
@@ -172,17 +172,18 @@ class OwnPluginProbeTest {
         stagePlugin: File,
         stageInstall: File,
         profilePackageJson: File,
+        files: List<String> = fingerprintFiles,
     ): String = when {
         !profile.isDirectory -> OwnPluginProbe.MARKER_PROFILE_MISSING
         !stageInstall.isFile -> OwnPluginProbe.MARKER_STAGE_MISSING
         else -> {
             val plugin = File(profile, "node_modules/$bundleId")
-            val allExist = fingerprintFiles.all {
+            val allExist = files.all {
                 File(plugin, it).isFile && File(stagePlugin, it).isFile
             }
             when {
                 !allExist -> OwnPluginProbe.MARKER_NEEDS_INSTALL
-                digest(plugin) != digest(stagePlugin) -> OwnPluginProbe.MARKER_NEEDS_INSTALL
+                digest(plugin, files) != digest(stagePlugin, files) -> OwnPluginProbe.MARKER_NEEDS_INSTALL
                 !profilePackageJson.isFile -> OwnPluginProbe.MARKER_NEEDS_INSTALL
                 !profilePackageJson.readText().contains(bundleId) -> OwnPluginProbe.MARKER_NEEDS_INSTALL
                 else -> OwnPluginProbe.MARKER_UP_TO_DATE
@@ -192,6 +193,15 @@ class OwnPluginProbeTest {
 
     private fun writeFiles(root: File, content: String) {
         fingerprintFiles.forEach { rel ->
+            File(root, rel).apply {
+                parentFile?.mkdirs()
+                writeText(content)
+            }
+        }
+    }
+
+    private fun writeFiles(root: File, content: String, files: List<String>) {
+        files.forEach { rel ->
             File(root, rel).apply {
                 parentFile?.mkdirs()
                 writeText(content)
@@ -339,6 +349,33 @@ class OwnPluginProbeTest {
         assertEquals(
             OwnPluginProbe.MARKER_NEEDS_INSTALL,
             markerFor(s.profile, s.stagePlugin, s.stageInstall, s.pkg),
+        )
+    }
+
+    /**
+     * 指纹清单包含 `browser-use-install.json` 而 profile 侧缺失该文件时，必须判定需要重装。
+     *
+     * 该文件是 Browser 适配包的所有权标记：pnpm 物化 `file:` 依赖时会保留源目录中的标记，
+     * 标记缺失时装配流程无法识别该包；两侧同时缺失时空内容哈希相等，会误判为已最新，
+     * 因此需单独检查文件存在性。
+     */
+    @Test
+    fun missingOwnershipMarkerInProfileNeedsReinstall() {
+        val s = setup()
+        val files = listOf("browser-use-install.json", "package.json")
+        writeFiles(s.stagePlugin, "same", files)
+        writeFiles(s.plugin, "same", files)
+        assertEquals(
+            "前提：两侧内容一致（否则是内容不匹配而不是缺文件）",
+            OwnPluginProbe.MARKER_UP_TO_DATE,
+            markerFor(s.profile, s.stagePlugin, s.stageInstall, s.pkg, files),
+        )
+
+        File(s.plugin, "browser-use-install.json").delete()
+        assertEquals(
+            "profile 侧缺所有权标记必须重装",
+            OwnPluginProbe.MARKER_NEEDS_INSTALL,
+            markerFor(s.profile, s.stagePlugin, s.stageInstall, s.pkg, files),
         )
     }
 

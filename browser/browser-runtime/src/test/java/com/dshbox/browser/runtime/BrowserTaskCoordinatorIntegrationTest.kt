@@ -491,6 +491,55 @@ class BrowserTaskCoordinatorIntegrationTest {
         assertFalse(runtime.shutdownCalled)
     }
 
+    @Test
+    fun closeReservationIsIdempotentAndSurvivesAFullReceiptBacklog() {
+        val request = BrowserCommandRequest.parse(
+            JSONObject()
+                .put("version", 1)
+                .put("requestId", "close_once")
+                .put("method", "close")
+                .put("owner", "ai")
+                .put("sessionGeneration", 1)
+                .put("controlGeneration", 1)
+                .put("deadlineAtMillis", runtime.elapsedRealtime() + 10_000)
+                .put("args", JSONObject())
+                .toString(),
+            runtime.elapsedRealtime(),
+        ).getOrThrow()
+
+        val admission = AtomicReference<BrowserEffectAdmission>()
+        val digest = AtomicReference<String>()
+        val admitted = CountDownLatch(1)
+        coordinator.admitClose(request) { value, valueDigest ->
+            admission.set(value)
+            digest.set(valueDigest)
+            admitted.countDown()
+        }
+        assertTrue(admitted.await(2, TimeUnit.SECONDS))
+        assertTrue(admission.get() is BrowserEffectAdmission.NewIntent)
+
+        val finished = CountDownLatch(1)
+        val finishedResponse = AtomicReference<String>()
+        coordinator.finishClose(
+            "close_once", digest.get(),
+            """{"version":1,"requestId":"close_once","code":"OK","executed":true}""",
+        ) { value -> finishedResponse.set(value); finished.countDown() }
+        assertTrue(finished.await(2, TimeUnit.SECONDS))
+        assertEquals("OK", JSONObject(finishedResponse.get()).getString("code"))
+
+        val replay = AtomicReference<BrowserEffectAdmission>()
+        val replayed = CountDownLatch(1)
+        coordinator.admitClose(request) { value, _ ->
+            replay.set(value)
+            replayed.countDown()
+        }
+        assertTrue(replayed.await(2, TimeUnit.SECONDS))
+        val duplicate = replay.get()
+        assertTrue(duplicate is BrowserEffectAdmission.Duplicate)
+        assertEquals(BrowserEffectPhase.CONFIRMED, (duplicate as BrowserEffectAdmission.Duplicate).phase)
+        assertFalse(duplicate.hasUncertainOutcome())
+    }
+
     private fun execute(
         request: BrowserCommandRequest,
         context: BrowserTaskLiveContext?,

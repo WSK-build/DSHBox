@@ -142,7 +142,7 @@
     <string name="browser_pages_title">Страницы</string>
     <string name="browser_pages_untitled">Страница без названия</string>
     <string name="browser_pages_close">Закрыть страницу</string>
-    <string name="browser_pages_limit">Можно открыть не более 4 страниц.</string>
+    <string name="browser_pages_limit">Можно открыть не более 32 страниц.</string>
     <string name="browser_pages_last">Должна остаться хотя бы одна страница.</string>
     <string name="browser_pages_busy">Дождитесь завершения текущего действия Browser.</string>
     <string name="browser_menu_downloads">Загрузки</string>
@@ -292,6 +292,7 @@
     <string name="browser_rendering_device">Ширина устройства</string>
     <string name="browser_rendering_wide">Широкий макет</string>
     <string name="browser_rendering_overview">Уместить всю страницу</string>
+    <string name="browser_rendering_ai_desktop_default">Использовать компьютерный вид и широкую вёрстку по умолчанию для новых сессий ИИ</string>
     <string name="browser_rendering_text_scale">Размер текста: %1$d%%</string>
     <string name="browser_rendering_note">Настройки применяются к текущим и новым страницам. Для полного применения обновите страницу; неотправленные формы могут потеряться. Режимы улучшают совместимость, но не обходят ограничения сайта.</string>
     <string name="browser_rendering_save_uncertain">Не удалось сохранить настройки постоянно; после перезапуска они могут потеряться.</string>

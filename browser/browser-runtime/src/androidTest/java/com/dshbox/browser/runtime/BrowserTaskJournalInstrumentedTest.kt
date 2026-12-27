@@ -109,6 +109,23 @@ class BrowserTaskJournalInstrumentedTest {
     }
 
     @Test
+    fun currentBootUnknownBacklogFailsClosedForNewOperations() {
+        repeat(128) { index ->
+            val entry = effect("live_$index", 10L + index)
+            assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(entry))
+            assertTrue(journal.finishEffect("live_$index", "a".repeat(64), null, null, 20L + index, taskId = null))
+        }
+        assertEquals(
+            BrowserEffectAdmission.Full(BrowserJournalCapacity.UNKNOWN_TOMBSTONES),
+            journal.reserveEffect(effect("live_overflow", 500)),
+        )
+        assertEquals(
+            BrowserEffectAdmission.Duplicate(BrowserEffectPhase.UNKNOWN, null, null),
+            journal.reserveEffect(effect("live_127", 600)),
+        )
+    }
+
+    @Test
     fun taskBudgetAndRecoveryAreDurableAndDoNotRestoreRunningState() {
         val created = journal.createTask("task_a", BrowserTaskBudget(), "boot-a", 100, null)
         assertTrue(created is BrowserTaskCreateResult.Created)
@@ -247,16 +264,18 @@ class BrowserTaskJournalInstrumentedTest {
     }
 
     @Test
-    fun totalHistoryCapacityFailsWithoutDeletingOldTasks() {
+    fun totalHistoryCapacityReclaimsTheOldestTerminalTask() {
         val db = journal.writableDatabase
         repeat(512) { index -> db.execSQL(
             "INSERT INTO tasks(task_id,revision,status,created_elapsed,deadline_elapsed,boot_id,operation_limit,operations_used,updated_elapsed) " +
                 "VALUES(?,0,'completed',?,?,?,1,0,?)",
             arrayOf("history_$index", 10L + index, 20L + index, "boot-a", 10L + index),
         ) }
-        assertTrue(journal.createTask("capacity_overflow", BrowserTaskBudget(), "boot-a", 1_000, null) is BrowserTaskCreateResult.Full)
+        assertTrue(journal.createTask("capacity_reclaimed", BrowserTaskBudget(), "boot-a", 1_000, null)
+            is BrowserTaskCreateResult.Created)
         assertEquals(512, journal.taskCount())
-        assertEquals(BrowserTaskStatus.COMPLETED, journal.getTask("history_0")?.status)
+        assertEquals(null, journal.getTask("history_0"))
+        assertEquals(BrowserTaskStatus.COMPLETED, journal.getTask("history_1")?.status)
         assertEquals(100, journal.listTasks("boot-a", 2_000, 0, 100).size)
         assertEquals(12, journal.listTasks("boot-a", 2_000, 500, 100).size)
     }
@@ -302,7 +321,7 @@ class BrowserTaskJournalInstrumentedTest {
         assertEquals(0, restored.createdAtWallMillis)
         assertEquals(0, restored.updatedAtWallMillis)
         assertEquals(null, restored.failureReason)
-        assertEquals(5, journal.readableDatabase.version)
+        assertEquals(6, journal.readableDatabase.version)
     }
 
     @Test
@@ -332,7 +351,7 @@ class BrowserTaskJournalInstrumentedTest {
         val restored = journal.getTask("legacy_failed")!!
         assertEquals(BrowserTaskStatus.FAILED, restored.status)
         assertEquals(null, restored.failureReason)
-        assertEquals(5, journal.readableDatabase.version)
+        assertEquals(6, journal.readableDatabase.version)
         assertTrue(journal.readableDatabase.rawQuery("PRAGMA table_info(tasks)", null).use { cursor ->
             generateSequence { if (cursor.moveToNext()) cursor.getString(1) else null }.contains("failure_reason")
         })
@@ -449,7 +468,7 @@ class BrowserTaskJournalInstrumentedTest {
     }
 
     @Test
-    fun crossBootConfirmedRowsAreBoundedAndFailClosedInsteadOfGrowing() {
+    fun crossBootConfirmedRowsAreReclaimedInsteadOfGrowingIntoACapacityBlock() {
         repeat(512) { index ->
             val id = "done_$index"
             val digest = index.toString(16).padStart(64, '0').takeLast(64)
@@ -459,10 +478,394 @@ class BrowserTaskJournalInstrumentedTest {
         }
         journal.recoverAfterProcessStart("boot-b", 5)
         assertEquals(
-            BrowserEffectAdmission.Full(BrowserJournalCapacity.TOTAL_RECEIPTS),
+            BrowserEffectAdmission.NewIntent,
             journal.reserveEffect(effect("new_after_boot", 10).copy(bootId = "boot-b")),
         )
-        assertEquals(BrowserEffectPhase.CONFIRMED, journal.getEffect("done_0")?.phase)
+    }
+
+    @Test
+    fun currentBootConfirmedBacklogDoesNotBlockNewOperations() {
+        repeat(512) { index ->
+            val id = "current_done_$index"
+            val digest = index.toString(16).padStart(64, '0').takeLast(64)
+            val entry = effect(id, 10).copy(payloadHmacSha256 = digest)
+            assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(entry))
+            assertTrue(journal.finishEffect(id, digest, "OK", true, 20, taskId = entry.taskId))
+        }
+        assertEquals(
+            BrowserEffectAdmission.NewIntent,
+            journal.reserveEffect(effect("after_current_backlog", 30)),
+        )
+    }
+
+    @Test
+    fun staleBootBacklogDoesNotBlockOpenOrClickAfterRecovery() {
+        repeat(512) { index ->
+            val id = "stale_done_$index"
+            val digest = index.toString(16).padStart(64, '0').takeLast(64)
+            val entry = effect(id, 10).copy(payloadHmacSha256 = digest, bootId = "boot-old")
+            assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(entry))
+            assertTrue(journal.finishEffect(id, digest, "OK", true, 20, taskId = entry.taskId))
+        }
+        journal.recoverAfterProcessStart("boot-new", 30)
+        assertEquals(
+            BrowserEffectAdmission.NewIntent,
+            journal.reserveEffect(effect("open_after_recovery", 40).copy(bootId = "boot-new")),
+        )
+        assertEquals(
+            BrowserEffectAdmission.NewIntent,
+            journal.reserveEffect(effect("click_after_recovery", 50).copy(bootId = "boot-new")),
+        )
+    }
+
+    @Test
+    fun staleBootUncertainReceiptIsDegradedAndStillReservesItsRequestId() {
+        val identity = BrowserTaskPageIdentity(4, 3, "page_stale", 2)
+        val created = (journal.createTask("task_stale", BrowserTaskBudget(), "boot-a", 100, identity)
+            as BrowserTaskCreateResult.Created).record
+        val entry = effect("req_stale", 110).copy(taskId = created.taskId, pageIdentity = identity)
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(entry))
+        assertTrue(journal.finishEffect("req_stale", entry.payloadHmacSha256, null, null, 120, taskId = created.taskId))
+
+        journal.recoverAfterProcessStart("boot-b", 200)
+
+        val replay = journal.reserveEffect(entry.copy(createdElapsedMillis = 210, updatedElapsedMillis = 210,
+            deadlineElapsedMillis = 60_210, bootId = "boot-b"))
+        assertTrue(replay is BrowserEffectAdmission.Duplicate)
+        assertTrue((replay as BrowserEffectAdmission.Duplicate).hasUncertainOutcome())
+        assertEquals(BROWSER_LOST_AFTER_REBOOT_CODE, replay.degradedTerminalCode)
+        assertEquals(null, replay.terminalExecuted)
+        assertFalse(journal.hasUnresolvedEffects(created.taskId))
+        assertEquals(BrowserTaskStatus.EXPIRED, journal.getTask(created.taskId)?.status)
+        assertEquals(
+            BrowserEffectAdmission.TaskRejected("TASK_NOT_RUNNING"),
+            journal.reserveEffect(effect("req_after_stale", 220).copy(taskId = created.taskId, pageIdentity = identity)),
+        )
+    }
+
+    @Test
+    fun staleBootUncertainReceiptDoesNotHoldUncertainCapacity() {
+        repeat(128) { index ->
+            val entry = effect("stale_$index", 10L + index)
+            assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(entry))
+            assertTrue(journal.finishEffect("stale_$index", entry.payloadHmacSha256, null, null, 20L + index, taskId = null))
+        }
+        assertEquals(
+            BrowserEffectAdmission.Full(BrowserJournalCapacity.UNKNOWN_TOMBSTONES),
+            journal.reserveEffect(effect("req_overflow", 500)),
+        )
+
+        journal.recoverAfterProcessStart("boot-b", 600)
+
+        assertEquals(
+            BrowserEffectAdmission.NewIntent,
+            journal.reserveEffect(effect("req_after_reboot", 610).copy(bootId = "boot-b")),
+        )
+    }
+
+    @Test
+    fun currentBootUnknownKeepsItsRetentionSemantics() {
+        val identity = BrowserTaskPageIdentity(4, 3, "page_current_unknown", 2)
+        val created = (journal.createTask("task_current_unknown", BrowserTaskBudget(), "boot-a", 5, identity)
+            as BrowserTaskCreateResult.Created).record
+        val entry = effect("req_current_unknown", 10).copy(taskId = created.taskId, pageIdentity = identity)
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(entry))
+        assertTrue(journal.finishEffect("req_current_unknown", entry.payloadHmacSha256, null, null, 20,
+            taskId = created.taskId))
+        journal.recoverAfterProcessStart("boot-a", 30)
+        assertEquals(BrowserEffectPhase.UNKNOWN, journal.getEffect("req_current_unknown")?.phase)
+        assertEquals(null, journal.getStoredReceipt("req_current_unknown")?.degradedTerminalCode)
+        assertTrue(journal.hasUnresolvedEffects(created.taskId))
+    }
+
+    @Test
+    fun closeReceiptKeepsRequestIdIdempotentWithoutEffectCapacity() {
+        val close = BrowserEffectJournalEntry(
+            requestId = "req_close",
+            payloadHmacSha256 = "a".repeat(64),
+            method = "close",
+            kind = BrowserEffectKind.POTENTIALLY_MUTATING,
+            taskId = null,
+            pageIdentity = null,
+            deadlineElapsedMillis = 60_010,
+            bootId = "boot-a",
+            phase = BrowserEffectPhase.INTENT,
+            createdElapsedMillis = 10,
+            updatedElapsedMillis = 10,
+        )
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveCloseEffect(close))
+        assertEquals(
+            BrowserEffectAdmission.Duplicate(BrowserEffectPhase.INTENT, null, null),
+            journal.reserveCloseEffect(close.copy(createdElapsedMillis = 20, updatedElapsedMillis = 20,
+                deadlineElapsedMillis = 60_020)),
+        )
+        assertTrue(journal.finishCloseEffect("req_close", "a".repeat(64), CLOSE_CONFIRMED_CODE, true, 30))
+        assertEquals(
+            BrowserEffectAdmission.Duplicate(BrowserEffectPhase.CONFIRMED, CLOSE_CONFIRMED_CODE, true),
+            journal.reserveCloseEffect(close.copy(createdElapsedMillis = 40, updatedElapsedMillis = 40,
+                deadlineElapsedMillis = 60_040)),
+        )
+    }
+
+    @Test
+    fun closeReceiptIsAcceptedWhenTheEffectBacklogIsFull() {
+        fillTerminalReceipts(MAX_EFFECT_RECORDS_FOR_TEST, "boot-a")
+        val close = BrowserEffectJournalEntry(
+            requestId = "req_close_full",
+            payloadHmacSha256 = "b".repeat(64),
+            method = "close",
+            kind = BrowserEffectKind.POTENTIALLY_MUTATING,
+            taskId = null,
+            pageIdentity = null,
+            deadlineElapsedMillis = 60_010,
+            bootId = "boot-a",
+            phase = BrowserEffectPhase.INTENT,
+            createdElapsedMillis = 30,
+            updatedElapsedMillis = 30,
+        )
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveCloseEffect(close))
+        assertEquals(
+            BrowserEffectAdmission.Duplicate(BrowserEffectPhase.INTENT, null, null),
+            journal.reserveCloseEffect(close.copy(createdElapsedMillis = 40, updatedElapsedMillis = 40,
+                deadlineElapsedMillis = 60_040)),
+        )
+    }
+
+    @Test
+    fun degradedReceiptOfATerminalTaskDoesNotHoldTheReceiptTable() {
+        val identity = BrowserTaskPageIdentity(4, 3, "page_terminal", 2)
+        val created = (journal.createTask("task_terminal", BrowserTaskBudget(), "boot-a", 100, identity)
+            as BrowserTaskCreateResult.Created).record
+        val entry = effect("req_terminal_degraded", 110).copy(taskId = created.taskId, pageIdentity = identity)
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(entry))
+        assertTrue(journal.finishEffect("req_terminal_degraded", entry.payloadHmacSha256, null, null, 120,
+            taskId = created.taskId))
+        journal.recoverAfterProcessStart("boot-b", 200)
+        assertEquals(BROWSER_LOST_AFTER_REBOOT_CODE,
+            journal.getStoredReceipt("req_terminal_degraded")?.degradedTerminalCode)
+
+        val current = journal.getTask(created.taskId)!!
+        assertEquals(BrowserTaskStatus.EXPIRED, current.status)
+
+        fillTerminalReceipts(MAX_EFFECT_RECORDS_FOR_TEST - 1, "boot-b")
+        assertEquals(
+            BrowserEffectAdmission.NewIntent,
+            journal.reserveEffect(effect("req_after_full", 220).copy(bootId = "boot-b")),
+        )
+        assertEquals(null, journal.getEffect("req_terminal_degraded"))
+    }
+
+    @Test
+    fun requestIdReservedByCloseIsRejectedForAnotherMethod() {
+        val close = BrowserEffectJournalEntry(
+            requestId = "req_shared",
+            payloadHmacSha256 = "a".repeat(64),
+            method = "close",
+            kind = BrowserEffectKind.POTENTIALLY_MUTATING,
+            taskId = null,
+            pageIdentity = null,
+            deadlineElapsedMillis = 60_010,
+            bootId = "boot-a",
+            phase = BrowserEffectPhase.INTENT,
+            createdElapsedMillis = 10,
+            updatedElapsedMillis = 10,
+        )
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveCloseEffect(close))
+        assertEquals(
+            BrowserEffectAdmission.RequestIdConflict,
+            journal.reserveEffect(effect("req_shared", 20).copy(payloadHmacSha256 = "b".repeat(64))),
+        )
+        assertEquals(
+            BrowserEffectAdmission.Duplicate(BrowserEffectPhase.INTENT, null, null),
+            journal.reserveEffect(effect("req_shared", 20).copy(method = "close")),
+        )
+    }
+
+    @Test
+    fun closeReservationRejectsAnUnusableTask() {
+        val identity = BrowserTaskPageIdentity(4, 3, "page_close_task", 2)
+        val created = (journal.createTask("task_close_gate", BrowserTaskBudget(), "boot-a", 100, identity)
+            as BrowserTaskCreateResult.Created).record
+        val close = BrowserEffectJournalEntry(
+            requestId = "req_close_gated",
+            payloadHmacSha256 = "a".repeat(64),
+            method = "close",
+            kind = BrowserEffectKind.POTENTIALLY_MUTATING,
+            taskId = created.taskId,
+            pageIdentity = identity,
+            deadlineElapsedMillis = 60_010,
+            bootId = "boot-a",
+            phase = BrowserEffectPhase.INTENT,
+            createdElapsedMillis = 110,
+            updatedElapsedMillis = 110,
+        )
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveCloseEffect(close))
+        assertEquals(
+            BrowserEffectAdmission.TaskRejected("TASK_NOT_FOUND"),
+            journal.reserveCloseEffect(close.copy(requestId = "req_close_absent", taskId = "task_absent")),
+        )
+        val failed = journal.transitionTask(created.taskId, created.revision, BrowserTaskStatus.FAILED, null,
+            null, false, false, 120, "boot-a") as BrowserTaskUpdateResult.Updated
+        assertEquals(BrowserTaskStatus.FAILED, failed.record.status)
+        assertEquals(
+            BrowserEffectAdmission.TaskRejected("TASK_NOT_RUNNING"),
+            journal.reserveCloseEffect(close.copy(requestId = "req_close_failed")),
+        )
+    }
+
+    @Test
+    fun terminalTaskIsReclaimedEvenWithAnUnresolvedEffectWithoutATask() {
+        val db = journal.writableDatabase
+        repeat(512) { index -> db.execSQL(
+            "INSERT INTO tasks(task_id,revision,status,created_elapsed,deadline_elapsed,boot_id,operation_limit,operations_used,updated_elapsed) " +
+                "VALUES(?,0,'completed',?,?,?,1,0,?)",
+            arrayOf("history_$index", 10L + index, 20L + index, "boot-a", 10L + index),
+        ) }
+        db.execSQL(
+            "INSERT INTO effects(request_id,payload_hmac_sha256,method,kind,task_id,session_generation," +
+                "control_generation,page_id,document_generation,deadline_elapsed,boot_id,phase," +
+                "created_elapsed,updated_elapsed) " +
+                "VALUES('unbound_unknown',?, 'click', 'potentially_mutating', NULL, NULL, NULL, NULL, NULL, ?, " +
+                "'boot-a', 'unknown', 10, 10)",
+            arrayOf("c".repeat(64), 60_010L),
+        )
+        assertTrue(journal.createTask("capacity_reclaimed_with_unbound", BrowserTaskBudget(), "boot-a", 1_000, null)
+            is BrowserTaskCreateResult.Created)
+        assertEquals(512, journal.taskCount())
+        assertEquals(null, journal.getTask("history_0"))
+        assertEquals(BrowserTaskStatus.COMPLETED, journal.getTask("history_1")?.status)
+    }
+
+    @Test
+    fun currentBootUnknownPastRetentionKeepsItsRequestIdAndReleasesCapacity() {
+        val entry = effect("req_retained_unknown", 10)
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(entry))
+        assertTrue(journal.finishEffect("req_retained_unknown", entry.payloadHmacSha256, null, null, 20,
+            taskId = null))
+        val afterRetention = 24L * 60 * 60 * 1000 + 1_000
+
+        journal.recoverAfterProcessStart("boot-a", afterRetention)
+
+        val stored = journal.getStoredReceipt("req_retained_unknown")
+        assertEquals(BrowserEffectPhase.UNKNOWN, stored?.entry?.phase)
+        assertEquals(BROWSER_LOST_AFTER_RETENTION_CODE, stored?.degradedTerminalCode)
+        assertEquals(null, stored?.entry?.terminalExecuted)
+
+        val replay = journal.reserveEffect(entry.copy(createdElapsedMillis = afterRetention + 10,
+            updatedElapsedMillis = afterRetention + 10, deadlineElapsedMillis = afterRetention + 60_010))
+        assertTrue(replay is BrowserEffectAdmission.Duplicate)
+        assertTrue((replay as BrowserEffectAdmission.Duplicate).hasUncertainOutcome())
+        assertEquals(null, replay.terminalExecuted)
+
+        // The degraded receipt releases the uncertain capacity of the current boot.
+        repeat(128) { index ->
+            val next = effect("after_retention_$index", afterRetention + 20L + index)
+            assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(next))
+            assertTrue(journal.finishEffect("after_retention_$index", next.payloadHmacSha256, null, null,
+                afterRetention + 30L + index, taskId = null))
+        }
+    }
+
+    @Test
+    fun refusedCloseKeepsItsReceiptOpenForALaterAttempt() {
+        val close = BrowserEffectJournalEntry(
+            requestId = "req_close_refused",
+            payloadHmacSha256 = "a".repeat(64),
+            method = "close",
+            kind = BrowserEffectKind.POTENTIALLY_MUTATING,
+            taskId = null,
+            pageIdentity = null,
+            deadlineElapsedMillis = 60_010,
+            bootId = "boot-a",
+            phase = BrowserEffectPhase.INTENT,
+            createdElapsedMillis = 10,
+            updatedElapsedMillis = 10,
+        )
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveCloseEffect(close))
+        // A refusal before the teardown ran must not confirm the receipt.
+        assertTrue(journal.finishCloseEffect("req_close_refused", "a".repeat(64), "STALE_SESSION", false, 30))
+        val stored = journal.getCloseReceiptState("req_close_refused")
+        assertEquals(BrowserEffectPhase.UNKNOWN, stored)
+
+        // The request id stays reserved, so a later attempt is still a duplicate of it.
+        val retry = journal.reserveCloseEffect(close.copy(createdElapsedMillis = 40, updatedElapsedMillis = 40,
+            deadlineElapsedMillis = 60_040))
+        assertTrue(retry is BrowserEffectAdmission.Duplicate)
+        assertTrue((retry as BrowserEffectAdmission.Duplicate).hasUncertainOutcome())
+    }
+
+    @Test
+    fun illegalOldJournalVersionIsRebuiltInsteadOfFailingClosed() {
+        journal.close()
+        context.deleteDatabase("browser-task-journal.db")
+        val dbFile = context.getDatabasePath("browser-task-journal.db")
+        dbFile.parentFile?.mkdirs()
+        val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        db.execSQL("CREATE TABLE tasks (legacy_marker TEXT NOT NULL)")
+        db.execSQL("INSERT INTO tasks (legacy_marker) VALUES ('task-preserved')")
+        db.version = 0
+        db.close()
+
+        journal = BrowserTaskJournal(context)
+        assertTrue(journal.writableDatabase.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='effects'", null,
+        ).use { it.moveToFirst() })
+        assertTrue(journal.listTasks().isEmpty())
+        assertEquals(BrowserEffectAdmission.NewIntent, journal.reserveEffect(effect("req_after_rebuild", 10)))
+    }
+
+    @Test
+    fun journalUpgradeAddsDegradedReceiptMarkerAndCloseReceiptTable() {
+        journal.close()
+        context.deleteDatabase("browser-task-journal.db")
+        val dbFile = context.getDatabasePath("browser-task-journal.db")
+        dbFile.parentFile?.mkdirs()
+        val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        db.execSQL("""CREATE TABLE tasks (
+            task_id TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL,
+            created_elapsed INTEGER NOT NULL, deadline_elapsed INTEGER NOT NULL, boot_id TEXT NOT NULL,
+            operation_limit INTEGER NOT NULL, operations_used INTEGER NOT NULL, session_generation INTEGER,
+            control_generation INTEGER, page_id TEXT, document_generation INTEGER, wait_reason TEXT,
+            updated_elapsed INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', goal TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '', created_wall INTEGER NOT NULL DEFAULT 0,
+            updated_wall INTEGER NOT NULL DEFAULT 0, failure_reason TEXT
+        )""")
+        db.execSQL("""CREATE TABLE effects (
+            request_id TEXT PRIMARY KEY NOT NULL, payload_hmac_sha256 TEXT NOT NULL, method TEXT NOT NULL,
+            kind TEXT NOT NULL, task_id TEXT, session_generation INTEGER, control_generation INTEGER,
+            page_id TEXT, document_generation INTEGER, deadline_elapsed INTEGER NOT NULL, boot_id TEXT NOT NULL,
+            phase TEXT NOT NULL, created_elapsed INTEGER NOT NULL, updated_elapsed INTEGER NOT NULL,
+            terminal_code TEXT, terminal_executed INTEGER
+        )""")
+        db.execSQL("CREATE INDEX effects_phase_created ON effects(phase, created_elapsed)")
+        db.execSQL("CREATE INDEX effects_task_id ON effects(task_id)")
+        db.version = 5
+        db.close()
+
+        journal = BrowserTaskJournal(context)
+        assertEquals(6, journal.readableDatabase.version)
+        assertTrue(journal.readableDatabase.rawQuery("PRAGMA table_info(effects)", null).use { cursor ->
+            generateSequence { if (cursor.moveToNext()) cursor.getString(1) else null }.contains("degraded_terminal_code")
+        })
+        assertTrue(journal.readableDatabase.rawQuery(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='close_receipts'", null,
+        ).use { it.moveToFirst() })
+    }
+
+    @Test
+    fun terminalTaskHistoryIsReclaimedByLeastRecentlyUsedOrder() {
+        val db = journal.writableDatabase
+        repeat(512) { index ->
+            db.execSQL(
+                "INSERT INTO tasks(task_id,revision,status,created_elapsed,deadline_elapsed,boot_id,operation_limit," +
+                    "operations_used,updated_elapsed) VALUES(?,0,'completed',?,?,?,1,0,?)",
+                arrayOf("history_$index", 10L + index, 20L + index, "boot-a", 10L + index),
+            )
+        }
+        assertTrue(journal.createTask("capacity_reclaimed", BrowserTaskBudget(), "boot-a", 1_000, null)
+            is BrowserTaskCreateResult.Created)
+        assertEquals(null, journal.getTask("history_0"))
+        assertEquals(512, journal.taskCount())
     }
 
     @Test
@@ -548,6 +951,27 @@ class BrowserTaskJournalInstrumentedTest {
         val second = browserSystemBootId(context)
         assertTrue(first != null && first.isNotBlank())
         assertEquals(first, second)
+    }
+
+    @Test
+    fun fallbackBootIdentitySurvivesProcessRestartAndChangesAfterReboot() {
+        val preferences = context.getSharedPreferences("browser-task-journal-boot", android.content.Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+
+        val first = BrowserFallbackBootId.resolve(context)
+        val second = BrowserFallbackBootId.resolve(context)
+        assertEquals(first, second)
+
+        // A reboot moves the wall-clock boot instant, so the persisted identity no longer matches.
+        val storedInstant = preferences.getLong("fallback_boot_instant_wall", 0L)
+        preferences.edit().putLong("fallback_boot_instant_wall", storedInstant - 600_000L).commit()
+        val afterReboot = BrowserFallbackBootId.resolve(context)
+        assertFalse(first == afterReboot)
+    }
+
+    @Test
+    fun resolvedBootIdentityIsNeverBlank() {
+        assertTrue(resolveBrowserBootId(context).isNotBlank())
     }
 
     @Test
@@ -857,6 +1281,27 @@ class BrowserTaskJournalInstrumentedTest {
         assertEquals(created.revision + 1, journal.getTask(created.taskId)?.revision)
     }
 
+    /** Fills the receipt table with terminal rows in one transaction. */
+    private fun fillTerminalReceipts(count: Int, bootId: String) {
+        val db = journal.writableDatabase
+        db.beginTransaction()
+        try {
+            repeat(count) { index ->
+                db.execSQL(
+                    "INSERT INTO effects(request_id,payload_hmac_sha256,method,kind,task_id,session_generation," +
+                        "control_generation,page_id,document_generation,deadline_elapsed,boot_id,phase," +
+                        "created_elapsed,updated_elapsed,terminal_code,terminal_executed) " +
+                        "VALUES(?,?, 'click', 'potentially_mutating', NULL, NULL, NULL, NULL, NULL, ?, ?, " +
+                        "'confirmed', 10, 10, 'OK', 1)",
+                    arrayOf("filler_$index", index.toString(16).padStart(64, '0').takeLast(64), 60_010L, bootId),
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private fun effect(requestId: String, now: Long) = BrowserEffectJournalEntry(
         requestId = requestId,
         payloadHmacSha256 = "a".repeat(64),
@@ -870,4 +1315,8 @@ class BrowserTaskJournalInstrumentedTest {
         createdElapsedMillis = now,
         updatedElapsedMillis = now,
     )
+
+    private companion object {
+        const val MAX_EFFECT_RECORDS_FOR_TEST = 4096
+    }
 }

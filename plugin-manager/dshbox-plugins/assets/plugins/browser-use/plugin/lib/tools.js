@@ -629,7 +629,7 @@ function buildTools({ defineTool, dependencies = {} }) {
   )
   add(
     'browser_page',
-    'List or manage up to four Browser pages. Listing is read-only and only requires the current session generation. Creating, switching, or closing a page requires current AI control; each change advances control generation and invalidates prior node ids. Close cannot remove the final page.',
+    'List or manage up to 32 Browser pages. Listing is read-only and only requires the current session generation. Creating, switching, or closing a page requires current AI control; each change advances control generation and invalidates prior node ids. Close cannot remove the final page.',
     {
       action: { type: 'string', required: true, enum: ['list', 'new', 'switch', 'close'] },
       ...inputProps(true),
@@ -793,7 +793,7 @@ function buildTools({ defineTool, dependencies = {} }) {
   )
   add(
     'browser_rendering',
-    'Read or update Browser page display policy using a revision check. Requires current AI control. Changes invalidate page references but do not reload the page; explicitly navigate reload only after considering unsent forms. persisted is true only when this command committed and verified a changed policy, not a claim about earlier reads. After SETTINGS_PERSISTENCE_FAILED or UNKNOWN, read settings and inspect the page before deciding what to do; never blindly repeat.',
+    'Read or update the display policy of the current AI session using a revision check. Requires current AI control. The policy belongs to this session only: it is not written to the user\'s long-term settings and it expires with the session. Changes invalidate page references but do not reload the page; explicitly navigate reload only after considering unsent forms. persisted is true only when this command committed the session policy and read it back, not a claim about the user\'s settings. After SETTINGS_PERSISTENCE_FAILED or UNKNOWN, read settings and inspect the page before deciding what to do; never blindly repeat.',
     {
       ...inputProps(true, true),
       operation: { type: 'string', required: true, enum: ['get', 'set'] },

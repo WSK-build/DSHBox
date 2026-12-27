@@ -7,7 +7,7 @@ internal enum class BrowserPopupDecision {
     /** AI session with a matching one-use expectation: create the child without stealing focus. */
     AI_EXPECTED,
 
-    /** Human-owned window with a real user gesture: a normal link open. */
+    /** Human-owned window with a real user gesture: a normal link open in a new visible tab. */
     HUMAN_USER_GESTURE,
 
     /** Anything else (closed/background/unexpected/over limit): the popup must be dropped. */

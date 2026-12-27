@@ -449,9 +449,9 @@
     <string name="home_metrics_memory">الذاكرة</string>
     <string name="home_metrics_storage">التخزين</string>
     <string name="home_update_highlights_title">أبرز ملامح التحديث (v%1$s)</string>
-    <string name="home_update_highlights_added">إضافة:\n1. تصدير واستيراد مساحة العمل بأكملها (root/projects) بنقرة واحدة: التصدير إلى المنطقة المشتركة projects-backup، والاستيراد بوضعي الاستبدال أو الدمج.</string>
-    <string name="home_update_highlights_fixed">إصلاح:\n1. إصلاح استمرار تضخم سجل بيانات الاعتماد بعد ترقية DSH إلى 0.3.0-rc.x، مما أدى إلى الأعطال وإعادة التشغيل المتكررة.</string>
-    <string name="home_update_highlights_improved">تحسين:\n1. لم يعد فشل تبديل الطبقات يُبلَّغ عنه كفشل في جلب فهرس الحزم، وأصبح سجل تثبيت بيئة التشغيل متاحًا للعرض والتصدير من «التشخيص والسجلات».</string>
+    <string name="home_update_highlights_added">إضافة:\n1. جلسات الذكاء الاصطناعي الجديدة تفتح افتراضيًا بعرض سطح المكتب (UA سطح المكتب + تخطيط عريض + ملاءمة الصفحة)، ويمكن إيقاف ذلك من «عرض الصفحة»؛ تُطبَّق إعدادات المستخدم بعد تولّي التحكم أو استعادة الجلسة بعد الخمول.</string>
+    <string name="home_update_highlights_fixed">إصلاح:\n1. إصلاح عدم استجابة النقر على الروابط والنوافذ المنبثقة/الجديدة؛ زيادة حد التبويبات إلى 32 مع إعادة تدوير WebView التبويبات الخلفية واستعادتها عند الطلب.\n2. إصلاح بقاء المتصفح في حالة BUSY وتعذّر العمل بعد نفاد سعة إيصالات/سجل طلبات المهام.\n3. إصلاح مفتاح «أتمتة متصفح DSH» في صفحة Cordis.\n4. إصلاح عدم عمل «ملاءمة الصفحة» في بعض المواقع وعند التبديل ثم التحديث.\n5. إصلاح تشغيل فيديوهات الويب تلقائيًا بصوت مكتوم وعدم تحكم مفاتيح الصوت في صوت الوسائط داخل المتصفح.</string>
+    <string name="home_update_highlights_improved">تحسين:\n1. «تفعيل تصحيح الأخطاء المتقدم» مفعّل افتراضيًا.</string>
     <string name="home_update_highlights_feedback">إرسال ملاحظات</string>
     <string name="home_update_highlights_close">إغلاق</string>
     <string name="settings_update_highlights">بطاقة أبرز ملامح التحديث</string>

@@ -879,8 +879,7 @@ class SandboxService : Service() {
                         check(stageDir.isDirectory && !java.nio.file.Files.isSymbolicLink(stageDir.toPath())) {
                             "Browser stage path is not a regular owned directory"
                         }
-                        check(readBrowserStageOwner(File(stageDir, "plugin/browser-use-install.json")) ||
-                            readBrowserStageOwner(File(stageDir, "plugin/.browser-use-install.json"))) {
+                        check(readBrowserStageOwner(File(stageDir, "plugin/browser-use-install.json"))) {
                             "Browser stage is not owned by this adapter"
                         }
                         check(stageDir.renameTo(backup)) { "Could not preserve the previous Browser stage" }
@@ -1109,12 +1108,22 @@ class SandboxService : Service() {
             java.nio.channels.Channels.newInputStream(channel).reader().buffered().use { markerReader ->
                 android.util.JsonReader(markerReader).use { reader ->
                     var packageName: String? = null
+                    var format = 0L
                     reader.beginObject()
                     while (reader.hasNext()) {
-                        if (reader.nextName() == "package") packageName = reader.nextString() else reader.skipValue()
+                        when (reader.nextName()) {
+                            "package" -> packageName = reader.nextString()
+                            "format" -> format = if (reader.peek() == android.util.JsonToken.NUMBER) {
+                                reader.nextLong()
+                            } else {
+                                reader.skipValue()
+                                -1L
+                            }
+                            else -> reader.skipValue()
+                        }
                     }
                     reader.endObject()
-                    packageName == "@local/browser-use"
+                    packageName == "@local/browser-use" && format == 1L
                 }
             }
         }
