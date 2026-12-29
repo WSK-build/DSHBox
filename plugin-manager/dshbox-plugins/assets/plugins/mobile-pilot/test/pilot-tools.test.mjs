@@ -660,11 +660,19 @@ test('buildTools 产出固定的 14 个工具，且每个都符合 schema 规矩
     assert.ok(tool.output.schema.properties.text, `${tool.name} 的输出必须含 text`)
     for (const [key, spec] of Object.entries(tool.parameters || {})) {
       assert.equal(typeof spec.type, 'string', `${tool.name}.${key} 缺 type`)
+      if (spec.type === 'array') {
+        assert.ok(spec.items, `${tool.name}.${key} 是数组，必须声明 items`)
+      }
       if (spec.type === 'object') {
         assert.ok('additionalProperties' in spec, `${tool.name}.${key} 是对象，必须显式 additionalProperties`)
       }
     }
   }
+})
+
+test('phone_ask 的选项声明与入口接受的字符串列表一致', () => {
+  const { byName } = toolsWith({ ok: true }, os.tmpdir())
+  assert.equal(byName.phone_ask.parameters.options.items?.type, 'string')
 })
 
 /**

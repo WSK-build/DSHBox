@@ -900,6 +900,7 @@ function readManifestDenied (manifestFile) {
       question: { type: 'string', required: true, description: '要问用户的一句话，最长 200 字（去首尾空白后不得为空）。' },
       options: {
         type: 'array',
+        items: { type: 'string' },
         description: '2..3 个选项，每项为非空字符串且不超过 60 字；用户另有一个「全部驳回」与一个「重新提问」。'
       },
       timeoutMs: { type: 'integer', description: '等待答复的窗口（毫秒），夹在 5000..120000，默认 60000。' }
